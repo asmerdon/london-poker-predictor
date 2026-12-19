@@ -73,3 +73,48 @@ def scrape_standings(client: Client, venue_ids, year_ids=None, seasons=None, pro
     if not df.empty:
         df.insert(2, "year_label", df["year_id"].map(config.year_label))
     return df
+
+
+# ---------------------------------------------------------------------------
+# Night-by-night results
+#
+# POST /league/GetPlayerGraphData  punterid=<id>&yearid=<id>&season=<n>
+# returns "1,80||2,70||3,0||..." = points scored in each week of the season
+# (0 = didn't play). Player ids are per venue, so this is that venue's data.
+# Combining every player at a venue-season rebuilds each night's results.
+# ---------------------------------------------------------------------------
+
+def fetch_weeks(client: Client, player_id: int, year_id: int, season: int) -> str:
+    return client.post(
+        "/league/GetPlayerGraphData",
+        {"punterid": player_id, "season": season, "yearid": year_id},
+        cache_key=f"weeks/{year_id}_{season}/{player_id}",
+    )
+
+
+def parse_weeks(body: str) -> dict[int, int]:
+    out = {}
+    for pair in body.strip().split("||"):
+        parts = pair.split(",")
+        if len(parts) == 2 and parts[0].strip().isdigit() and parts[1].strip().lstrip("-").isdigit():
+            out[int(parts[0])] = int(parts[1])
+    return out
+
+
+def scrape_results(client: Client, standings: pd.DataFrame, progress=True) -> pd.DataFrame:
+    """One row per player per night played: venue, year, season, week, points."""
+    jobs = standings[["venue_id", "year_id", "season", "player_id"]].drop_duplicates().to_records(index=False)
+
+    def work(job):
+        v, y, s, p = map(int, job)
+        weeks = parse_weeks(fetch_weeks(client, p, y, s))
+        return [dict(venue_id=v, year_id=y, season=s, week=w, player_id=p, points=pts)
+                for w, pts in weeks.items() if pts > 0]
+
+    out = []
+    with ThreadPoolExecutor(config.WEEKS_WORKERS) as pool:
+        for i, rows in enumerate(pool.map(work, jobs), 1):
+            out.extend(rows)
+            if progress and (i % 1000 == 0 or i == len(jobs)):
+                print(f"  players {i}/{len(jobs)}  (network calls so far: {client.network_calls})", flush=True)
+    return pd.DataFrame(out)

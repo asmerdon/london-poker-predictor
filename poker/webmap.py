@@ -35,13 +35,24 @@ def build(out: Path = config.DOCS / "index.html") -> Path:
         records.append(r)
 
     years = f"{config.year_label(config.YEAR_IDS[0])[:4]}–{config.year_label(config.YEAR_IDS[-1])[-4:]}"
-    meta = {"generated": dt.date.today().strftime("%-d %b %Y"), "years": years}
+    meta = {"generated": dt.date.today().strftime("%-d %b %Y"), "years": years,
+            "n_venues": len(records), "n_rated": sum(r["rated"] for r in records)}
+    st_path, pl_path = config.PROCESSED / "standings.csv", config.PROCESSED / "players.csv"
+    if st_path.exists():
+        st = pd.read_csv(st_path, usecols=["venue_id", "year_id", "season"])
+        meta["n_rows"] = f"{len(st):,}"
+        meta["n_tables"] = f"{len(st.drop_duplicates()):,}"
+    if pl_path.exists():
+        meta["n_linked"] = f"{(pd.read_csv(pl_path, usecols=['venues'])['venues'] > 1).sum():,}"
 
     page = (HERE / "map_template.html").read_text(encoding="utf-8")
     page = page.replace("/*__LEAFLET_CSS__*/", (HERE / "static" / "leaflet.css").read_text(encoding="utf-8"))
     # json.dumps output is safe inside <script> once "</" is escaped.
     page = page.replace("/*__DATA__*/[]", json.dumps(records, ensure_ascii=False).replace("</", "<\\/"))
     page = page.replace("/*__META__*/{}", json.dumps(meta))
+    # The template is a page body for Claude's preview; as a standalone file it
+    # needs a doctype and charset, or browsers mis-decode "·" as "Â·".
+    page = '<!doctype html>\n<html lang="en">\n<meta charset="utf-8">\n' + page
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(page, encoding="utf-8")
     print(f"map with {len(records)} venues -> {out}")

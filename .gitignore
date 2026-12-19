@@ -6,3 +6,4 @@ data/raw/
 # Player-level tables contain members of the public's names; keep them local
 data/processed/standings.csv
 data/processed/players.csv
+data/processed/results.csv

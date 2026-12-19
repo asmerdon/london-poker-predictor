@@ -2,6 +2,7 @@
 
     python -m poker venues     # discover London venues  -> data/processed/venues.csv
     python -m poker scrape     # download league tables  -> data/processed/standings.csv
+    python -m poker results    # night-by-night results  -> data/processed/results.csv
     python -m poker model      # score venues            -> data/processed/venue_scores.csv
     python -m poker map        # build the web map       -> docs/index.html
     python -m poker all        # everything, in order
@@ -38,6 +39,17 @@ def cmd_scrape(args):
     print(f"{len(df)} standings rows -> {config.PROCESSED / 'standings.csv'}")
 
 
+def cmd_results(args):
+    from .client import Client
+    from .tables import scrape_results
+
+    st = pd.read_csv(config.PROCESSED / "standings.csv")
+    print(f"Fetching night-by-night results for {len(st)} player-seasons")
+    df = scrape_results(Client(), st)
+    df.to_csv(config.PROCESSED / "results.csv", index=False)
+    print(f"{len(df)} player-nights -> {config.PROCESSED / 'results.csv'}")
+
+
 def cmd_model(args):
     from .model import run
 
@@ -58,12 +70,13 @@ def main():
     s.add_argument("--limit", type=int, help="only the first N venues (for testing)")
     s.add_argument("--years", help="comma-separated Redtooth year ids, default 16-20")
     s.set_defaults(fn=cmd_scrape)
+    sub.add_parser("results").set_defaults(fn=cmd_results)
     sub.add_parser("model").set_defaults(fn=cmd_model)
     sub.add_parser("map").set_defaults(fn=cmd_map)
 
     def everything(a):
         a.limit, a.years = None, None
-        for fn in (cmd_venues, cmd_scrape, cmd_model, cmd_map):
+        for fn in (cmd_venues, cmd_scrape, cmd_results, cmd_model, cmd_map):
             fn(a)
 
     sub.add_parser("all").set_defaults(fn=everything)

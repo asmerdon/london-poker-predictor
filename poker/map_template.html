@@ -39,7 +39,23 @@ ol{list-style:none;margin:0;padding:0 8px 20px;overflow-y:auto;flex:1}
 .row .fld b{display:block;color:var(--ink);font-size:15px}
 .inactive .nm{opacity:.6}
 #map{height:100%;background:var(--panel)}
-#map.dark .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.9)}
+/* Greyscale basemap so the coloured venue dots stand out. */
+#map .leaflet-tile-pane{filter:grayscale(1) contrast(.85) brightness(1.06)}
+#map.dark .leaflet-tile-pane{filter:grayscale(1) invert(1) brightness(.82) contrast(.85)}
+.howbtn{font:inherit;font-size:14px;font-weight:600;margin-top:12px;min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:var(--chip);color:var(--ink);cursor:pointer}
+.howbtn:focus-visible{outline:2px solid var(--easy);outline-offset:2px}
+dialog{max-width:min(680px,calc(100vw - 32px));max-height:calc(100vh - 48px);border:1px solid var(--line);border-radius:14px;padding:0;background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:rgb(0 0 0 / .45)}
+.how{padding:24px clamp(18px,4vw,32px) 28px;font-size:15px}
+.how h2{font-size:24px;line-height:1.1;margin:0 0 6px}
+.how h3{font-size:16px;margin:20px 0 6px}
+.how p,.how li{max-width:62ch}
+.how ul,.how ol{padding-left:20px;margin:6px 0}
+.how .tbl{overflow-x:auto}
+.how table{border-collapse:collapse;font-size:14px;margin:8px 0}
+.how th,.how td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.how .close{float:right;font:inherit;font-size:14px;min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:var(--chip);color:var(--ink);cursor:pointer}
+.how .ver{color:var(--mute);font-size:13px}
 .leaflet-container{font:inherit}
 .leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--bg);color:var(--ink)}
 .leaflet-popup-content{margin:14px 16px;min-width:230px}
@@ -72,6 +88,7 @@ footer a{color:inherit}
       <h1>Where to play pub poker in London</h1>
       <p class="lede" id="lede">Loading venues…</p>
       <div class="scale"><span>Harder</span><i></i><span>Easier</span><s title="Not enough recent data"></s><span>No data</span></div>
+      <button type="button" class="howbtn" id="howbtn">How the score works</button>
     </header>
     <div class="filters" id="filters" role="group" aria-label="Filter by game night"></div>
     <div class="count" id="count"></div>
@@ -80,6 +97,44 @@ footer a{color:inherit}
   </aside>
   <div class="mapwrap"><div id="map" role="region" aria-label="Map of venues"></div><div class="note" id="tilenote" hidden>Street map tiles can't load in this preview. Open <b>docs/index.html</b> from the repo to see the full map.</div></div>
 </div>
+
+<dialog id="how" aria-labelledby="how-title">
+  <div class="how">
+    <button type="button" class="close" id="howclose">Close</button>
+    <h2 id="how-title">How the score works</h2>
+    <p class="ver">Version 1: a weighted score built from league tables. A version based on simulating your chance of qualifying is in progress.</p>
+
+    <h3>The data</h3>
+    <ul>
+      <li>Every Redtooth venue in Greater London (<span data-m="n_venues"></span> venues), found through the site's venue search on a grid of points and checked against postcodes.io.</li>
+      <li>Each venue's league table for every season of <span data-m="years"></span>: <span data-m="n_tables"></span> tables, <span data-m="n_rows"></span> player rows. Each row gives position, games played, total points and the qualifying line.</li>
+      <li>Every venue qualifies its top 3, whatever its size.</li>
+    </ul>
+
+    <h3>Rebuilding each season</h3>
+    <p>Points are fixed by finishing position: 100, 80, 70, 60, 50, 40, 30, 20, then 10 for everyone else. So a table's total points and total games give the number of nights played and the average players per night. Checked against a season rebuilt night by night, it matched exactly.</p>
+
+    <h3>Rating the regulars</h3>
+    <p>Each player's points per game minus the venue average shows how much better than a typical entrant they score. Redtooth gives each person a new id at each pub, so people are linked by exact name between venues within 10 miles of each other (<span data-m="n_linked"></span> people link up). Those players connect the venues: someone mid-table at one pub who dominates another suggests the second field is weaker. Player and venue strengths are solved together.</p>
+
+    <h3>The score</h3>
+    <div class="tbl"><table>
+      <tr><th>Feature</th><th>Meaning</th><th>Weight</th></tr>
+      <tr><td>Players per night</td><td>Fewer opponents means more wins and an easier top 3</td><td>35%</td></tr>
+      <tr><td>Regulars' strength</td><td>Average rating of the people you'd face</td><td>40%</td></tr>
+      <tr><td>Bar above average</td><td>Points a night above an average entrant needed to finish 3rd, if you played every week</td><td>25%</td></tr>
+    </table></div>
+    <p>Seasons are weighted by recency (two years old counts half). Each feature is standardised and combined with the weights above, venues with little data are pulled toward average, and the result is ranked into 0 to 100 among the <span data-m="n_rated"></span> venues with at least a season of recent data.</p>
+
+    <h3>Reading it</h3>
+    <ul>
+      <li>The score is a rank, not a probability: 50 is the median London venue.</li>
+      <li>The weights were chosen by hand, not learned.</li>
+      <li>Field size does most of the work. Regulars' strength varies less between venues than you might expect.</li>
+      <li>"Active only" hides venues with no games in roughly the last two seasons.</li>
+    </ul>
+  </div>
+</dialog>
 
 <script>const DATA = /*__DATA__*/[];const META = /*__META__*/{};</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -110,6 +165,12 @@ document.getElementById('lede').innerHTML =
 document.getElementById('foot').innerHTML =
   `Data scraped ${esc(META.generated)} from <a href="https://www.redtoothpoker.com/venues/find">redtoothpoker.com</a>. ` +
   `Score is a first-pass model; venues need ~1 season of recent data to be coloured.`;
+
+for (const el of document.querySelectorAll('[data-m]')) el.textContent = META[el.dataset.m] ?? '–';
+const how = document.getElementById('how');
+document.getElementById('howbtn').addEventListener('click', () => how.showModal ? how.showModal() : how.setAttribute('open', ''));
+document.getElementById('howclose').addEventListener('click', () => how.close ? how.close() : how.removeAttribute('open'));
+how.addEventListener('click', e => { if (e.target === how) how.close(); });
 
 const nightsPresent = NIGHTS.filter(n => DATA.some(v => v.game_night === n));
 const filters = document.getElementById('filters');
