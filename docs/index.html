@@ -1,0 +1,862 @@
+<title>London poker league map</title>
+<meta name="claude:search" content="An interactive map of Redtooth pub poker league venues across London, each pub coloured from green (easier to do well) to red (harder) by a score built from field size, strength of the regular players and the points needed to qualify. A ranked list beside the map can be filtered by game night and clicked to jump to a pub. Similar to a store locator or a heat-coloured venue finder.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* required styles */
+
+.leaflet-pane,
+.leaflet-tile,
+.leaflet-marker-icon,
+.leaflet-marker-shadow,
+.leaflet-tile-container,
+.leaflet-pane > svg,
+.leaflet-pane > canvas,
+.leaflet-zoom-box,
+.leaflet-image-layer,
+.leaflet-layer {
+	position: absolute;
+	left: 0;
+	top: 0;
+	}
+.leaflet-container {
+	overflow: hidden;
+	}
+.leaflet-tile,
+.leaflet-marker-icon,
+.leaflet-marker-shadow {
+	-webkit-user-select: none;
+	   -moz-user-select: none;
+	        user-select: none;
+	  -webkit-user-drag: none;
+	}
+/* Prevents IE11 from highlighting tiles in blue */
+.leaflet-tile::selection {
+	background: transparent;
+}
+/* Safari renders non-retina tile on retina better with this, but Chrome is worse */
+.leaflet-safari .leaflet-tile {
+	image-rendering: -webkit-optimize-contrast;
+	}
+/* hack that prevents hw layers "stretching" when loading new tiles */
+.leaflet-safari .leaflet-tile-container {
+	width: 1600px;
+	height: 1600px;
+	-webkit-transform-origin: 0 0;
+	}
+.leaflet-marker-icon,
+.leaflet-marker-shadow {
+	display: block;
+	}
+/* .leaflet-container svg: reset svg max-width decleration shipped in Joomla! (joomla.org) 3.x */
+/* .leaflet-container img: map is broken in FF if you have max-width: 100% on tiles */
+.leaflet-container .leaflet-overlay-pane svg {
+	max-width: none !important;
+	max-height: none !important;
+	}
+.leaflet-container .leaflet-marker-pane img,
+.leaflet-container .leaflet-shadow-pane img,
+.leaflet-container .leaflet-tile-pane img,
+.leaflet-container img.leaflet-image-layer,
+.leaflet-container .leaflet-tile {
+	max-width: none !important;
+	max-height: none !important;
+	width: auto;
+	padding: 0;
+	}
+
+.leaflet-container img.leaflet-tile {
+	/* See: https://bugs.chromium.org/p/chromium/issues/detail?id=600120 */
+	mix-blend-mode: plus-lighter;
+}
+
+.leaflet-container.leaflet-touch-zoom {
+	-ms-touch-action: pan-x pan-y;
+	touch-action: pan-x pan-y;
+	}
+.leaflet-container.leaflet-touch-drag {
+	-ms-touch-action: pinch-zoom;
+	/* Fallback for FF which doesn't support pinch-zoom */
+	touch-action: none;
+	touch-action: pinch-zoom;
+}
+.leaflet-container.leaflet-touch-drag.leaflet-touch-zoom {
+	-ms-touch-action: none;
+	touch-action: none;
+}
+.leaflet-container {
+	-webkit-tap-highlight-color: transparent;
+}
+.leaflet-container a {
+	-webkit-tap-highlight-color: rgba(51, 181, 229, 0.4);
+}
+.leaflet-tile {
+	filter: inherit;
+	visibility: hidden;
+	}
+.leaflet-tile-loaded {
+	visibility: inherit;
+	}
+.leaflet-zoom-box {
+	width: 0;
+	height: 0;
+	-moz-box-sizing: border-box;
+	     box-sizing: border-box;
+	z-index: 800;
+	}
+/* workaround for https://bugzilla.mozilla.org/show_bug.cgi?id=888319 */
+.leaflet-overlay-pane svg {
+	-moz-user-select: none;
+	}
+
+.leaflet-pane         { z-index: 400; }
+
+.leaflet-tile-pane    { z-index: 200; }
+.leaflet-overlay-pane { z-index: 400; }
+.leaflet-shadow-pane  { z-index: 500; }
+.leaflet-marker-pane  { z-index: 600; }
+.leaflet-tooltip-pane   { z-index: 650; }
+.leaflet-popup-pane   { z-index: 700; }
+
+.leaflet-map-pane canvas { z-index: 100; }
+.leaflet-map-pane svg    { z-index: 200; }
+
+.leaflet-vml-shape {
+	width: 1px;
+	height: 1px;
+	}
+.lvml {
+	behavior: url(#default#VML);
+	display: inline-block;
+	position: absolute;
+	}
+
+
+/* control positioning */
+
+.leaflet-control {
+	position: relative;
+	z-index: 800;
+	pointer-events: visiblePainted; /* IE 9-10 doesn't have auto */
+	pointer-events: auto;
+	}
+.leaflet-top,
+.leaflet-bottom {
+	position: absolute;
+	z-index: 1000;
+	pointer-events: none;
+	}
+.leaflet-top {
+	top: 0;
+	}
+.leaflet-right {
+	right: 0;
+	}
+.leaflet-bottom {
+	bottom: 0;
+	}
+.leaflet-left {
+	left: 0;
+	}
+.leaflet-control {
+	float: left;
+	clear: both;
+	}
+.leaflet-right .leaflet-control {
+	float: right;
+	}
+.leaflet-top .leaflet-control {
+	margin-top: 10px;
+	}
+.leaflet-bottom .leaflet-control {
+	margin-bottom: 10px;
+	}
+.leaflet-left .leaflet-control {
+	margin-left: 10px;
+	}
+.leaflet-right .leaflet-control {
+	margin-right: 10px;
+	}
+
+
+/* zoom and fade animations */
+
+.leaflet-fade-anim .leaflet-popup {
+	opacity: 0;
+	-webkit-transition: opacity 0.2s linear;
+	   -moz-transition: opacity 0.2s linear;
+	        transition: opacity 0.2s linear;
+	}
+.leaflet-fade-anim .leaflet-map-pane .leaflet-popup {
+	opacity: 1;
+	}
+.leaflet-zoom-animated {
+	-webkit-transform-origin: 0 0;
+	    -ms-transform-origin: 0 0;
+	        transform-origin: 0 0;
+	}
+svg.leaflet-zoom-animated {
+	will-change: transform;
+}
+
+.leaflet-zoom-anim .leaflet-zoom-animated {
+	-webkit-transition: -webkit-transform 0.25s cubic-bezier(0,0,0.25,1);
+	   -moz-transition:    -moz-transform 0.25s cubic-bezier(0,0,0.25,1);
+	        transition:         transform 0.25s cubic-bezier(0,0,0.25,1);
+	}
+.leaflet-zoom-anim .leaflet-tile,
+.leaflet-pan-anim .leaflet-tile {
+	-webkit-transition: none;
+	   -moz-transition: none;
+	        transition: none;
+	}
+
+.leaflet-zoom-anim .leaflet-zoom-hide {
+	visibility: hidden;
+	}
+
+
+/* cursors */
+
+.leaflet-interactive {
+	cursor: pointer;
+	}
+.leaflet-grab {
+	cursor: -webkit-grab;
+	cursor:    -moz-grab;
+	cursor:         grab;
+	}
+.leaflet-crosshair,
+.leaflet-crosshair .leaflet-interactive {
+	cursor: crosshair;
+	}
+.leaflet-popup-pane,
+.leaflet-control {
+	cursor: auto;
+	}
+.leaflet-dragging .leaflet-grab,
+.leaflet-dragging .leaflet-grab .leaflet-interactive,
+.leaflet-dragging .leaflet-marker-draggable {
+	cursor: move;
+	cursor: -webkit-grabbing;
+	cursor:    -moz-grabbing;
+	cursor:         grabbing;
+	}
+
+/* marker & overlays interactivity */
+.leaflet-marker-icon,
+.leaflet-marker-shadow,
+.leaflet-image-layer,
+.leaflet-pane > svg path,
+.leaflet-tile-container {
+	pointer-events: none;
+	}
+
+.leaflet-marker-icon.leaflet-interactive,
+.leaflet-image-layer.leaflet-interactive,
+.leaflet-pane > svg path.leaflet-interactive,
+svg.leaflet-image-layer.leaflet-interactive path {
+	pointer-events: visiblePainted; /* IE 9-10 doesn't have auto */
+	pointer-events: auto;
+	}
+
+/* visual tweaks */
+
+.leaflet-container {
+	background: #ddd;
+	outline-offset: 1px;
+	}
+.leaflet-container a {
+	color: #0078A8;
+	}
+.leaflet-zoom-box {
+	border: 2px dotted #38f;
+	background: rgba(255,255,255,0.5);
+	}
+
+
+/* general typography */
+.leaflet-container {
+	font-family: "Helvetica Neue", Arial, Helvetica, sans-serif;
+	font-size: 12px;
+	font-size: 0.75rem;
+	line-height: 1.5;
+	}
+
+
+/* general toolbar styles */
+
+.leaflet-bar {
+	box-shadow: 0 1px 5px rgba(0,0,0,0.65);
+	border-radius: 4px;
+	}
+.leaflet-bar a {
+	background-color: #fff;
+	border-bottom: 1px solid #ccc;
+	width: 26px;
+	height: 26px;
+	line-height: 26px;
+	display: block;
+	text-align: center;
+	text-decoration: none;
+	color: black;
+	}
+.leaflet-bar a,
+.leaflet-control-layers-toggle {
+	background-position: 50% 50%;
+	background-repeat: no-repeat;
+	display: block;
+	}
+.leaflet-bar a:hover,
+.leaflet-bar a:focus {
+	background-color: #f4f4f4;
+	}
+.leaflet-bar a:first-child {
+	border-top-left-radius: 4px;
+	border-top-right-radius: 4px;
+	}
+.leaflet-bar a:last-child {
+	border-bottom-left-radius: 4px;
+	border-bottom-right-radius: 4px;
+	border-bottom: none;
+	}
+.leaflet-bar a.leaflet-disabled {
+	cursor: default;
+	background-color: #f4f4f4;
+	color: #bbb;
+	}
+
+.leaflet-touch .leaflet-bar a {
+	width: 30px;
+	height: 30px;
+	line-height: 30px;
+	}
+.leaflet-touch .leaflet-bar a:first-child {
+	border-top-left-radius: 2px;
+	border-top-right-radius: 2px;
+	}
+.leaflet-touch .leaflet-bar a:last-child {
+	border-bottom-left-radius: 2px;
+	border-bottom-right-radius: 2px;
+	}
+
+/* zoom control */
+
+.leaflet-control-zoom-in,
+.leaflet-control-zoom-out {
+	font: bold 18px 'Lucida Console', Monaco, monospace;
+	text-indent: 1px;
+	}
+
+.leaflet-touch .leaflet-control-zoom-in, .leaflet-touch .leaflet-control-zoom-out  {
+	font-size: 22px;
+	}
+
+
+/* layers control */
+
+.leaflet-control-layers {
+	box-shadow: 0 1px 5px rgba(0,0,0,0.4);
+	background: #fff;
+	border-radius: 5px;
+	}
+.leaflet-control-layers-toggle {
+	background-image: url(images/layers.png);
+	width: 36px;
+	height: 36px;
+	}
+.leaflet-retina .leaflet-control-layers-toggle {
+	background-image: url(images/layers-2x.png);
+	background-size: 26px 26px;
+	}
+.leaflet-touch .leaflet-control-layers-toggle {
+	width: 44px;
+	height: 44px;
+	}
+.leaflet-control-layers .leaflet-control-layers-list,
+.leaflet-control-layers-expanded .leaflet-control-layers-toggle {
+	display: none;
+	}
+.leaflet-control-layers-expanded .leaflet-control-layers-list {
+	display: block;
+	position: relative;
+	}
+.leaflet-control-layers-expanded {
+	padding: 6px 10px 6px 6px;
+	color: #333;
+	background: #fff;
+	}
+.leaflet-control-layers-scrollbar {
+	overflow-y: scroll;
+	overflow-x: hidden;
+	padding-right: 5px;
+	}
+.leaflet-control-layers-selector {
+	margin-top: 2px;
+	position: relative;
+	top: 1px;
+	}
+.leaflet-control-layers label {
+	display: block;
+	font-size: 13px;
+	font-size: 1.08333em;
+	}
+.leaflet-control-layers-separator {
+	height: 0;
+	border-top: 1px solid #ddd;
+	margin: 5px -10px 5px -6px;
+	}
+
+/* Default icon URLs */
+.leaflet-default-icon-path { /* used only in path-guessing heuristic, see L.Icon.Default */
+	background-image: url(images/marker-icon.png);
+	}
+
+
+/* attribution and scale controls */
+
+.leaflet-container .leaflet-control-attribution {
+	background: #fff;
+	background: rgba(255, 255, 255, 0.8);
+	margin: 0;
+	}
+.leaflet-control-attribution,
+.leaflet-control-scale-line {
+	padding: 0 5px;
+	color: #333;
+	line-height: 1.4;
+	}
+.leaflet-control-attribution a {
+	text-decoration: none;
+	}
+.leaflet-control-attribution a:hover,
+.leaflet-control-attribution a:focus {
+	text-decoration: underline;
+	}
+.leaflet-attribution-flag {
+	display: inline !important;
+	vertical-align: baseline !important;
+	width: 1em;
+	height: 0.6669em;
+	}
+.leaflet-left .leaflet-control-scale {
+	margin-left: 5px;
+	}
+.leaflet-bottom .leaflet-control-scale {
+	margin-bottom: 5px;
+	}
+.leaflet-control-scale-line {
+	border: 2px solid #777;
+	border-top: none;
+	line-height: 1.1;
+	padding: 2px 5px 1px;
+	white-space: nowrap;
+	-moz-box-sizing: border-box;
+	     box-sizing: border-box;
+	background: rgba(255, 255, 255, 0.8);
+	text-shadow: 1px 1px #fff;
+	}
+.leaflet-control-scale-line:not(:first-child) {
+	border-top: 2px solid #777;
+	border-bottom: none;
+	margin-top: -2px;
+	}
+.leaflet-control-scale-line:not(:first-child):not(:last-child) {
+	border-bottom: 2px solid #777;
+	}
+
+.leaflet-touch .leaflet-control-attribution,
+.leaflet-touch .leaflet-control-layers,
+.leaflet-touch .leaflet-bar {
+	box-shadow: none;
+	}
+.leaflet-touch .leaflet-control-layers,
+.leaflet-touch .leaflet-bar {
+	border: 2px solid rgba(0,0,0,0.2);
+	background-clip: padding-box;
+	}
+
+
+/* popup */
+
+.leaflet-popup {
+	position: absolute;
+	text-align: center;
+	margin-bottom: 20px;
+	}
+.leaflet-popup-content-wrapper {
+	padding: 1px;
+	text-align: left;
+	border-radius: 12px;
+	}
+.leaflet-popup-content {
+	margin: 13px 24px 13px 20px;
+	line-height: 1.3;
+	font-size: 13px;
+	font-size: 1.08333em;
+	min-height: 1px;
+	}
+.leaflet-popup-content p {
+	margin: 17px 0;
+	margin: 1.3em 0;
+	}
+.leaflet-popup-tip-container {
+	width: 40px;
+	height: 20px;
+	position: absolute;
+	left: 50%;
+	margin-top: -1px;
+	margin-left: -20px;
+	overflow: hidden;
+	pointer-events: none;
+	}
+.leaflet-popup-tip {
+	width: 17px;
+	height: 17px;
+	padding: 1px;
+
+	margin: -10px auto 0;
+	pointer-events: auto;
+
+	-webkit-transform: rotate(45deg);
+	   -moz-transform: rotate(45deg);
+	    -ms-transform: rotate(45deg);
+	        transform: rotate(45deg);
+	}
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+	background: white;
+	color: #333;
+	box-shadow: 0 3px 14px rgba(0,0,0,0.4);
+	}
+.leaflet-container a.leaflet-popup-close-button {
+	position: absolute;
+	top: 0;
+	right: 0;
+	border: none;
+	text-align: center;
+	width: 24px;
+	height: 24px;
+	font: 16px/24px Tahoma, Verdana, sans-serif;
+	color: #757575;
+	text-decoration: none;
+	background: transparent;
+	}
+.leaflet-container a.leaflet-popup-close-button:hover,
+.leaflet-container a.leaflet-popup-close-button:focus {
+	color: #585858;
+	}
+.leaflet-popup-scrolled {
+	overflow: auto;
+	}
+
+.leaflet-oldie .leaflet-popup-content-wrapper {
+	-ms-zoom: 1;
+	}
+.leaflet-oldie .leaflet-popup-tip {
+	width: 24px;
+	margin: 0 auto;
+
+	-ms-filter: "progid:DXImageTransform.Microsoft.Matrix(M11=0.70710678, M12=0.70710678, M21=-0.70710678, M22=0.70710678)";
+	filter: progid:DXImageTransform.Microsoft.Matrix(M11=0.70710678, M12=0.70710678, M21=-0.70710678, M22=0.70710678);
+	}
+
+.leaflet-oldie .leaflet-control-zoom,
+.leaflet-oldie .leaflet-control-layers,
+.leaflet-oldie .leaflet-popup-content-wrapper,
+.leaflet-oldie .leaflet-popup-tip {
+	border: 1px solid #999;
+	}
+
+
+/* div icon */
+
+.leaflet-div-icon {
+	background: #fff;
+	border: 1px solid #666;
+	}
+
+
+/* Tooltip */
+/* Base styles for the element that has a tooltip */
+.leaflet-tooltip {
+	position: absolute;
+	padding: 6px;
+	background-color: #fff;
+	border: 1px solid #fff;
+	border-radius: 3px;
+	color: #222;
+	white-space: nowrap;
+	-webkit-user-select: none;
+	-moz-user-select: none;
+	-ms-user-select: none;
+	user-select: none;
+	pointer-events: none;
+	box-shadow: 0 1px 3px rgba(0,0,0,0.4);
+	}
+.leaflet-tooltip.leaflet-interactive {
+	cursor: pointer;
+	pointer-events: auto;
+	}
+.leaflet-tooltip-top:before,
+.leaflet-tooltip-bottom:before,
+.leaflet-tooltip-left:before,
+.leaflet-tooltip-right:before {
+	position: absolute;
+	pointer-events: none;
+	border: 6px solid transparent;
+	background: transparent;
+	content: "";
+	}
+
+/* Directions */
+
+.leaflet-tooltip-bottom {
+	margin-top: 6px;
+}
+.leaflet-tooltip-top {
+	margin-top: -6px;
+}
+.leaflet-tooltip-bottom:before,
+.leaflet-tooltip-top:before {
+	left: 50%;
+	margin-left: -6px;
+	}
+.leaflet-tooltip-top:before {
+	bottom: 0;
+	margin-bottom: -12px;
+	border-top-color: #fff;
+	}
+.leaflet-tooltip-bottom:before {
+	top: 0;
+	margin-top: -12px;
+	margin-left: -6px;
+	border-bottom-color: #fff;
+	}
+.leaflet-tooltip-left {
+	margin-left: -6px;
+}
+.leaflet-tooltip-right {
+	margin-left: 6px;
+}
+.leaflet-tooltip-left:before,
+.leaflet-tooltip-right:before {
+	top: 50%;
+	margin-top: -6px;
+	}
+.leaflet-tooltip-left:before {
+	right: 0;
+	margin-right: -12px;
+	border-left-color: #fff;
+	}
+.leaflet-tooltip-right:before {
+	left: 0;
+	margin-left: -12px;
+	border-right-color: #fff;
+	}
+
+/* Printing */
+
+@media print {
+	/* Prevent printers from removing background-images of controls. */
+	.leaflet-control {
+		-webkit-print-color-adjust: exact;
+		print-color-adjust: exact;
+		}
+	}
+
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#0d1110);--ink:light-dark(#111414,#eef2f0);--mute:light-dark(#5b6463,#9aa5a2);
+  --line:light-dark(#e3e7e6,#252c2a);--panel:light-dark(#f5f7f6,#151b19);--chip:light-dark(#ffffff,#1c2321);
+  --easy:#1a9850;--mid:#f2b53a;--hard:#d73027;--none:light-dark(#a9b1af,#59615f);--accent:light-dark(#111414,#eef2f0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.app{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);height:100%}
+aside{display:flex;flex-direction:column;border-right:1px solid var(--line);background:var(--bg);overflow:hidden}
+header{padding:20px max(20px,env(safe-area-inset-left,0px)) 12px}
+h1{font-size:30px;line-height:1.05;font-weight:800;margin:0 0 8px;letter-spacing:-.01em}
+.lede{margin:0;color:var(--mute);font-size:14px}
+.lede b{color:var(--ink)}
+.scale{display:flex;align-items:center;gap:8px;margin-top:14px;font-size:13px;color:var(--mute)}
+.scale i{flex:1;height:10px;border-radius:5px;background:linear-gradient(90deg,var(--hard),var(--mid),var(--easy))}
+.scale s{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--none);text-decoration:none}
+.filters{display:flex;flex-wrap:wrap;gap:6px;padding:4px 20px 12px}
+.filters button{font:inherit;font-size:13px;min-height:36px;padding:0 12px;border-radius:18px;border:1px solid var(--line);background:var(--chip);color:var(--ink);cursor:pointer}
+.filters button[aria-pressed=true]{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+.filters button:focus-visible,.row:focus-visible{outline:2px solid var(--easy);outline-offset:2px}
+.count{padding:0 20px 8px;font-size:13px;color:var(--mute)}
+ol{list-style:none;margin:0;padding:0 8px 20px;overflow-y:auto;flex:1}
+.row{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 12px;border-radius:10px;cursor:pointer}
+.row:hover,.row.on{background:var(--panel)}
+.badge{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:15px;color:#fff}
+.badge.na{background:var(--none);font-size:12px}
+.row .nm{font-weight:600;line-height:1.25}
+.row .sub{font-size:13px;color:var(--mute)}
+.row .fld{font-size:13px;color:var(--mute);text-align:right;line-height:1.25}
+.row .fld b{display:block;color:var(--ink);font-size:15px}
+.inactive .nm{opacity:.6}
+#map{height:100%;background:var(--panel)}
+.leaflet-container{font:inherit}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--bg);color:var(--ink)}
+.leaflet-popup-content{margin:14px 16px;min-width:230px}
+.pop h2{font-size:18px;margin:0 0 2px;line-height:1.2}
+.pop .addr{color:var(--mute);font-size:13px;margin-bottom:10px}
+.pop .score{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.pop .score .badge{width:48px;height:48px;font-size:17px}
+.pop dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0 0 10px;font-size:13px}
+.pop dt{color:var(--mute)}.pop dd{margin:0;font-weight:600}
+.pop a{color:inherit;font-weight:600}
+.note{position:absolute;z-index:500;left:12px;bottom:12px;max-width:340px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13px;color:var(--mute)}
+.mapwrap{position:relative;height:100%}
+footer{padding:10px 20px 16px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+footer a{color:inherit}
+@media(max-width:760px){
+  html,body{height:auto}
+  .app{display:block;height:auto}
+  .mapwrap{height:58vh}
+  aside{border-right:0;overflow:visible}
+  ol{max-height:52vh;overflow-y:auto;border-bottom:1px solid var(--line)}
+  header{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+  .filters,.count,footer{padding-left:16px;padding-right:16px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+
+<div class="app">
+  <aside>
+    <header>
+      <h1>Where to play pub poker in London</h1>
+      <p class="lede" id="lede">Loading venues…</p>
+      <div class="scale"><span>Harder</span><i></i><span>Easier</span><s title="Not enough recent data"></s><span>No data</span></div>
+    </header>
+    <div class="filters" id="filters" role="group" aria-label="Filter by game night"></div>
+    <div class="count" id="count"></div>
+    <ol id="list"></ol>
+    <footer id="foot"></footer>
+  </aside>
+  <div class="mapwrap"><div id="map" role="region" aria-label="Map of venues"></div><div class="note" id="tilenote" hidden>Street map tiles can't load in this preview. Open <b>docs/index.html</b> from the repo to see the full map.</div></div>
+</div>
+
+<script>const DATA = [{"venue_id": 4384, "name": "Kings Head", "address": "86 Upper Tooting Road", "town": "Tooting", "postcode": "SW17 7PB", "lat": 51.4341584, "lng": -0.16270289999999932, "game_night": "Sunday", "url": "https://www.redtoothpoker.com/league/4384", "rated": true, "recently_active": true, "ease_score": 99.14, "field": 4.07, "opposition": -4.31, "qual_gap": -20.51, "qualify_score": 436.23, "qualify_pos": 3, "seasons": 19, "nights_total": 190.0, "last_played": "2026-2027 S4"}, {"venue_id": 4630, "name": "Woodman", "address": "6 High Street", "town": "Carshalton", "postcode": "SM5 3AG", "lat": 51.3651527, "lng": -0.1612282, "game_night": "Tuesday", "url": "https://www.redtoothpoker.com/league/4630", "rated": true, "recently_active": true, "ease_score": 97.41, "field": 8.67, "opposition": -1.15, "qual_gap": -4.45, "qualify_score": 550.67, "qualify_pos": 3, "seasons": 20, "nights_total": 233.01, "last_played": "2026-2027 S4"}, {"venue_id": 3231, "name": "Chessington Oak", "address": "Moor Lane", "town": "Chessington", "postcode": "KT9 1HX", "lat": 51.3642526, "lng": -0.2974303, "game_night": "Monday", "url": "https://www.redtoothpoker.com/league/3231", "rated": true, "recently_active": true, "ease_score": 95.69, "field": 11.13, "opposition": -2.3, "qual_gap": 3.12, "qualify_score": 549.08, "qualify_pos": 3, "seasons": 13, "nights_total": 154.55, "last_played": "2026-2027 S4"}, {"venue_id": 6178, "name": "Star - Sunday", "address": "89 Manor Road", "town": "Wallington", "postcode": "SM6 0DE", "lat": 51.3619601, "lng": -0.1503672, "game_night": "Sunday", "url": "https://www.redtoothpoker.com/league/6178", "rated": true, "recently_active": true, "ease_score": 93.97, "field": 8.12, "opposition": -1.1, "qual_gap": -0.69, "qualify_score": 645.49, "qualify_pos": 3, "seasons": 14, "nights_total": 167.0, "last_played": "2026-2027 S4"}, {"venue_id": 5854, "name": "Queens Head", "address": "2 High Street", "town": "Chislehurst", "postcode": "BR7 5AN", "lat": 51.4181861, "lng": 0.06787689999999999, "game_night": "Monday", "url": "https://www.redtoothpoker.com/league/5854", "rated": true, "recently_active": true, "ease_score": 92.24, "field": 14.05, "opposition": -2.43, "qual_gap": 3.54, "qualify_score": 515.76, "qualify_pos": 3, "seasons": 8, "nights_total": 98.0, "last_played": "2026-2027 S4"}, {"venue_id": 3541, "name": "Flav'r", "address": "37 America Street", "town": "London", "postcode": "SE1 0NJ", "lat": 51.504524, "lng": -0.0961128, "game_night": "Monday", "url": "https://www.redtoothpoker.com/league/3541", "rated": true, "recently_active": true, "ease_score": 90.52, "field": 9.68, "opposition": -0.23, "qual_gap": -7.91, "qualify_score": 446.0, "qualify_pos": 3, "seasons": 3, "nights_total": 32.0, "last_played": "2026-2027 S4"}, {"venue_id": 6595, "name": "Nelson Arms", "address": "15 Merton High Street, Colliers Wood", "town": "London", "postcode": "SW19 1DF", "lat": 51.4158268, "lng": -0.1866822, "game_night": "Thursday", "url": "https://www.redtoothpoker.com/league/6595", "rated": true, "recently_active": true, "ease_score": 88.79, "field": 11.21, "opposition": -0.8, "qual_gap": -0.19, "qualify_score": 486.96, "qualify_pos": 3, "seasons": 7, "nights_total": 85.0, "last_played": "2026-2027 S4"}, {"venue_id": 5836, "name": "Jolly Fenman - Thurs", "address": "64-68 Blackfen Road", "town": "Sidcup", "postcode": "DA15 8SW", "lat": 51.4515141, "lng": 0.0921825, "game_night": "Thursday", "url": "https://www.redtoothpoker.com/league/5836", "rated": true, "recently_active": true, "ease_score": 87.07, "field": 9.58, "opposition": -0.58, "qual_gap": 2.15, "qualify_score": 639.1, "qualify_pos": 3, "seasons": 20, "nights_total": 247.17, "last_played": "2026-2027 S4"}, {"venue_id": 6862, "name": "Crooked Billet", "address": "100 High Street", "town": "Penge", "postcode": "SE20 7DT", "lat": 51.4157697, "lng": -0.0530487, "game_night": "Wednesday", "url": "https://www.redtoothpoker.com/league/6862", "rated": true, "recently_active": true, "ease_score": 85.34, "field": 5.47, "opposition": 0.24, "qual_gap": -8.43, "qualify_score": 626.53, "qualify_pos": 3, "seasons": 2, "nights_total": 20.0, "last_played": "2026-2027 S2"}, {"venue_id": 6117, "name": "Genting Casino", "address": "The Loft, Olympic Park, 312 Montifichet Road", "town": "London", "postcode": "E20 1ET", "lat": 51.54363739999999, "lng": -0.0065364, "game_night": "Monday", "url": "https://www.redtoothpoker.com/league/6117", "rated": true, "recently_active": true, "ease_score": 83.62, "field": 11.12, "opposition": -0.82, "qual_gap": 0.56, "qualify_score": 192.38, "qualify_pos": 3, "seasons": 13, "nights_total": 101.0, "last_played": "2026-2027 S4"}, {"venue_id": 3377, "name": "Green Man", "address": "green man lane, Bedfont", "town": "Bedfont", "postcode": "TW14 8AR", "lat": 51.4651744, "lng": -0.41618719999996756, "game_night": "Thursday", "url": "https://www.redtoothpoker.com/league/3377", "rated": true, "recently_active": true, "ease_score": 81.9, "field": 7.1, "opposition": 1.95, "qual_gap": -11.07, "qualify_score": 578.19, "qualify_pos": 3, "seasons": 20, "nights_total": 247.0, "last_played": "2026-2027 S4"}, {"venue_id": 6860, "name": "Addiscombe Social & Sports Club", "address": "Rear of 118-146 Morland Road", "town": "Croydon", "postcode": "CR0 6NE", "lat": 51.3837657, "lng": -0.07653929999999999, "game_night": "Wednesday", "url": "https://www.redtoothpoker.com/league/6860", "rated": true, "recently_active": true, "ease_score": 80.17, "field": 11.93, "opposition": -1.43, "qual_gap": 3.38, "qualify_score": 489.47, "qualify_pos": 3, "seasons": 3, "nights_total": 34.0, "last_played": "2026-2027 S4"}, {"venue_id": 2823, "name": "Albion", "address": "2 Rainham Road", "town": "Rainham", "postcode": "RM13 8SS", "lat": 51.5233252, "lng": 0.1920027, "game_night": "Thursday", "url": "https://www.redtoothpoker.com/league/2823", "rated": true, "recently_active": true, "ease_score": 78.45, "field": 11.4, "opposition": -0.17, "qual_gap": -2.91, "qualify_score": 436.88, "qualify_pos": 3, "seasons": 5, "nights_total": 54.0, "last_played": "2026-2027 S4"}, {"venue_id": 5786, "name": "Pride of Pimlico", "address": "85 Tachbrook St", "town": "London", "postcode": "SW1V 2QA", "lat": 51.4897295, "lng": -0.1350927, "game_night": "Wednesday", "url": "https://www.redtoothpoker.com/league/5786", "rated": true, "recently_active": true, "ease_score": 76.72, "field": 12.29, "opposition": -0.8, "qual_gap": 3.72, "qualify_score": 515.73, "qualify_pos": 3, "seasons": 20, "nights_total": 241.63, "last_played": "2026-2027 S4"}, {"venue_id": 4665, "name": "Ebb & Flow", "address": "59-61 The High Street", "town": "Sutton", "postcode": "SM1 1DT", "lat": 51.3615495, "lng": -0.1926148, "game_night": "Wednesday", "url": "https://www.redtoothpoker.com/league/4665", "rated": true, "recently_active": false, "ease_score": 75.0, "field": 9.06, "opposition": 0.46, "qual_gap": -1.39, "qualify_score": 540.67, "qualify_pos": 3, "seasons": 12, "nights_total": 139.0, "last_played": "2025-2026 S4"}, {"venue_id": 6836, "name": "Dog & Duck", "address": "74 Hoppers Road, Winchmore Hill", "town": "London", "postcode": "N21 3LH", "lat": 51.6259324, "lng": -0.1044998, "game_night": "Tuesday", "url": "https://www.redtoothpoker.com/league/6836", "rated": true, "recently_active": true, "ease_score": 73.28, "field": 7.49, "opposition": 1.46, "qual_gap": -7.55, "qualify_score": 500.4, "qualify_pos": 3, "seasons": 4, "nights_total": 39.45, "last_played": "2026-2027 S4"}, {"venue_id": 3112, "name": "Jolly Fenman - Tues", "address": "64-68 Blackfen Road, Sidcup", "town": "Kent", "postcode": "DA15 8SW", "lat": 51.451514, "lng": 0.092156, "game_night": "Tuesday", "url": "https://www.redtoothpoker.com/league/3112", "rated": true, "recently_active": true, "ease_score": 71.55, "field": 11.03, "opposition": -0.53, "qual_gap": 3.96, "qualify_score": 591.07, "qualify_pos": 3, "seasons": 20, "nights_total": 250.04, "last_played": "2026-2027 S4"}, {"venue_id": 5193, "name": "Sun", "address": "21 Drury Lane", "town": "London", "postcode": "WC2B 5RH", "lat": 51.51509739999999, "lng": -0.1232179, "game_night": "Tuesday", "url": "https://www.redtoothpoker.com/league/5193", "rated": true, "recently_active": true, "ease_score": 69.83, "field": 12.81, "opposition": -0.6, "qual_gap": 2.11, "qualify_score": 458.75, "qualify_pos": 3, "seasons": 20, "nights_total": 246.0, "last_played": "2026-2027 S4"}, {"venue_id": 6873, "name": "Croygas Sports Club", "address": "48 Mollison Drive", "town": "Wallington", "postcode": "SM6 9BY", "lat": 51.3573453, "lng": -0.1293102, "game_night": "Wednesday", "url": "https://www.redtoothpoker.com/league/6873", "rated": true, "recently_active": true, "ease_score": 68.1, "field": 11.3, "opposition": -0.12, "qual_gap": -1.5, "qualify_score": 513.57, "qualify_pos": 3, "seasons": 3, "nights_total": 34.0, "last_played": "2026-2027 S4"}, {"venue_id": 6829, "name": "Grey Horse Smok'd (Wed)", "address": "46 Richmond Road", "town": "Kingston-upon-Thames", "postcode": "KT2 5EE", "lat": 51.4142136, "lng": -0.3004212, "game_night": "Wednesday", "url": "https://www.redtoothpoker.com/league/6829", "rated": true, "recently_active": true, "ease_score": 66.38, "field": 7.9, "opposition": 0.34, "qual_gap": -0.52, "qualify_score": 420.55, "qualify_pos": 3, "seasons": 2, "nights_total": 20.0, "last_played": "2026-2027 S4"}, {"venue_id": 6815, "name": "Wishing Well", "address": "11 Hall Lane, Chingford Mount", "town": "London", "postcode": "E4 8HH", "lat": 51.6167773, "lng": -0.0189481, "game_night": "Monday", "url": "https://www.redtoothpoker.com/league/6815", "rated": true, "recently_active": true, "ease_score": 64.66, "field": 7.67, "opposition": 0.56, "qual_gap": 1.03, "qualify_score": 637.41, "qualify_pos": 3, "seasons": 4, "nights_total": 44.0, "last_played": "2026-2027 S4"}, {"venue_id": 6858, "name": "Gravity Well Taproom", "address": "155 Midland Road", "town": "London", "postcode": "E10 6JT", "lat": 51.5692912, "lng": -0.00641, "game_night": "Wednesday", "url": "https://www.redtoothpoker.com/league/6858", "rated": true, "recently_active": true, "ease_score": 62.93, "field": 7.47, "opposition": 1.43, "qual_gap": -4.31, "qualify_score": 565.4, "qualify_pos": 3, "seasons": 4, "nights_total": 43.0, "last_played": "2026-2027 S4"}, {"venue_id": 6602, "name": "Joiners", "address": "51 Ballards Lane", "town": "Finchley", "postcode": "N3 1XP", "lat": 51.603392, "lng": -0.1913456, "game_night": "Monday", "url": "https://www.redtoothpoker.com/league/6602", "rated": true, "recently_active": true, "ease_score": 61.21, "field": 16.11, "opposition": -1.21, "qual_gap": 3.84, "qualify_score": 432.94, "qualify_pos": 3, "seasons": 7, "nights_total": 82.0, "last_played": "2026-2027 S4"}, {"venue_id": 6930, "name": "Weavers Arms", "address": "98 Newington Green Road", "town": "London", "postcode": "N1 4RG", "lat": 51.5493834, "lng": -0.08699989999999999, "game_night": "Wednesday", "url": "https://www.redtoothpoker.com/league/6930", "rated": true, "recently_active": true, "ease_score": 59.48, "field": 16.35, "opposition": -1.07, "qual_gap": 2.71, "qualify_score": 397.49, "qualify_pos": 3, "seasons": 3, "nights_total": 34.0, "last_played": "2026-2027 S4"}, {"venue_id": 5473, "name": "Greencoat Boy", "address": "2 Greencoat Pl", "town": "Westminster", "postcode": "SW1P 1PJ", "lat": 51.4962877, "lng": -0.1360047, "game_night": "Monday", "url": "https://www.redtoothpoker.com/league/5473", "rated": true, "recently_active": true, "ease_score": 57.76, "field": 10.96, "opposition": 0.49, "qual_gap": 0.74, "qualify_score": 504.96, "qualify_pos": 3, "seasons": 19, "nights_total": 231.0, "last_played": "2026-2027 S3"}, {"venue_id": 5912, "name": "Matapan", "address": "Green Lane", "town": "Dagenham", "postcode": "RM8 1DJ", "lat": 51.5614292, "lng": 0.1408105, "game_night": "Monday", "url": "https://www.redtoothpoker.com/league/5912", "rated": true, "recently_active": true, "ease_score": 56.03, "field": 9.6, "opposition": 0.33, "qual_gap": 3.78, "qualify_score": 622.01, "qualify_pos": 3, "seasons": 17, "nights_total": 210.0, "last_played": "2026-2027 S4"}, {"venue_id": 832, "name": "Woodcote Flying Club", "address": "Hillcrest House, 51a Woodcote Road", "town": "Wallington", "postcode": "SM6 0LT", "lat": 51.358138, "lng": -0.1492141, "game_night": "Thursday", "url": "https://www.redtoothpoker.com/league/832", "rated": true, "recently_active": true, "ease_score": 54.31, "field": 13.61, "opposition": -0.26, "qual_gap": 4.07, "qualify_score": 495.4, "qualify_pos": 3, "seasons": 14, "nights_total": 167.92, "last_played": "2026-2027 S4"}, {"venue_id": 5823, "name": "Pawleyne Arms", "address": "156 High Street", "town": "Penge", "postcode": "SE20 7EU", "lat": 51.4141808, "lng": -0.0521696, "game_night": "Tuesday", "url": "https://www.redtoothpoker.com/league/5823", "rated": true, "recently_active": true, "ease_score": 52.59, "field": 9.18, "opposition": 1.54, "qual_gap": -2.51, "qualify_score": 597.01, "qualify_pos": 3, "seasons": 18, "nights_total": 218.31, "last_played": "2026-2027 S4"}, {"venue_id": 6828, "name": "Britannia Smok'd", "address": "44 Kipling Street", "town": "London", "postcode": "SE1 3RU", "lat": 51.5011462, "lng": -0.0874789, "game_night": "Monday", "url": "https://www.redtoothpoker.com/league/6828", "rated": true, "recently_active": true, "ease_score": 50.86, "field": 12.79, "opposition": 0.01, "qual_gap": 3.5, "qualify_score": 502.58, "qualify_pos": 3, "seasons": 3, "nights_total": 36.62, "last_played": "2026-2027 S3"}, {"venue_id": 5696, "name": "Colby Arms", "address": "132 Gipsy Hill", "town": "London", "postcode": "SE19 1PW", "lat": 51.4250025, "lng": -0.0834417, "game_night": "Thursday", "url": "https://www.redtoothpoker.com/league/5696", "rated": true, "recently_active": true, "ease_score": 49.14, "field": 9.69, "opposition": 1.29, "qual_gap": -0.94, "qualify_score": 593.39, "qualify_pos": 3, "seasons": 7, "nights_total": 86.0, "last_played": "2026-2027 S4"}, {"venue_id": 5659, "name": "O'Neills", "address": "Station Rd", "town": "Ilford", "postcode": "IG1 4DW", "lat": 51.5588634, "lng": 0.07081989999999999, "game_night": "Thursday", "url": "https://www.redtoothpoker.com/league/5659", "rated": true, "recently_active": true, "ease_score": 47.41, "field": 12.29, "opposition": 0.68, "qual_gap": 1.22, "qualify_score": 410.9, "qualify_pos": 3, "seasons": 20, "nights_total": 243.0, "last_played": "2026-2027 S4"}, {"venue_id": 6065, "name": "Black Horse", "address": "1446 High Road, Eastcote", "town": "Pinner", "postcode": "HA5 2EN", "lat": 51.5847103, "lng": -0.406308, "game_night": "Monday", "url": "https://www.redtoothpoker.com/league/6065", "rated": true, "recently_active": true, "ease_score": 45.69, "field": 11.37, "opposition": 0.85, "qual_gap": 1.47, "qualify_score": 491.1, "qualify_pos": 3, "seasons": 16, "nights_total": 190.0, "last_played": "2026-2027 S4"}, {"venue_id": 6663, "name": "Front Room", "address": "122-124 Station Road", "town": "Chingford", "postcode": "E4 6AB", "lat": 51.63333249999999, "lng": 0.008662399999999999, "game_night": "Tuesday", "url": "https://www.redtoothpoker.com/league/6663", "rated": true, "recently_active": true, "ease_score": 43.97, "field": 12.31, "opposition": 0.24, "qual_gap": 5.09, "qualify_score": 558.94, "qualify_pos": 3, "seasons": 6, "nights_total": 74.0, "last_played": "2026-2027 S4"}, {"venue_id": 3797, "name": "Railway Bell", "address": "87 George Lane, South Woodford", "town": "Essex", "postcode": "E18 1JJ", "lat": 51.5917647, "lng": 0.0282529, "game_night": "Monday", "url": "https://www.redtoothpoker.com/league/3797", "rated": true, "recently_active": true, "ease_score": 42.24, "field": 11.58, "opposition": 0.74, "qual_gap": 3.46, "qualify_score": 270.07, "qualify_pos": 3, "seasons": 8, "nights_total": 45.89, "last_played": "2026-2027 S4"}, {"venue_id": 6915, "name": "Greyhound", "address": "Commonside, Keston", "town": "Bromley", "postcode": "BR2 6BP", "lat": 51.3635842, "lng": 0.02858699999999999, "game_night": "Monday", "url": "https://www.redtoothpoker.com/league/6915", "rated": true, "recently_active": true, "ease_score": 40.52, "field": 19.46, "opposition": -0.98, "qual_gap": 5.51, "qualify_score": 335.52, "qualify_pos": 3, "seasons": 3, "nights_total": 29.0, "last_played": "2026-2027 S4"}, {"venue_id": 3114, "name": "Five Bells", "address": "165-167 Eastend Road", "town": "Finchley, London", "postcode": "N2 0LZ", "lat": 51.5903138, "lng": -0.1717877, "game_night": "Wednesday", "url": "https://www.redtoothpoker.com/league/3114", "rated": true, "recently_active": true, "ease_score": 38.79, "field": 12.43, "opposition": 0.84, "qual_gap": 3.29, "qualify_score": 554.11, "qualify_pos": 3, "seasons": 18, "nights_total": 229.97, "last_played": "2026-2027 S4"}, {"venue_id": 5988, "name": "Queens Head", "address": "73 High Street, Green Street Green", "town": "Orpington", "postcode": "BR6 6BQ", "lat": 51.352933, "lng": 0.0892398, "game_night": "Wednesday", "url": "https://www.redtoothpoker.com/league/5988", "rated": true, "recently_active": true, "ease_score": 37.07, "field": 17.98, "opposition": -0.68, "qual_gap": 6.59, "qualify_score": 481.99, "qualify_pos": 3, "seasons": 17, "nights_total": 216.0, "last_played": "2026-2027 S4"}, {"venue_id": 6306, "name": "Maxwell", "address": "6 Station Rd", "town": "Orpington", "postcode": "BR6 0RZ", "lat": 51.3725391, "lng": 0.0946166, "game_night": "Thursday", "url": "https://www.redtoothpoker.com/league/6306", "rated": true, "recently_active": true, "ease_score": 35.34, "field": 16.62, "opposition": 0.17, "qual_gap": 3.56, "qualify_score": 457.24, "qualify_pos": 3, "seasons": 12, "nights_total": 151.0, "last_played": "2026-2027 S4"}, {"venue_id": 3067, "name": "Seven Stars", "address": "Foots Cray High Street", "town": "Sidcup", "postcode": "DA14 5HJ", "lat": 51.4185817, "lng": 0.1187094, "game_night": "Thursday", "url": "https://www.redtoothpoker.com/league/3067", "rated": true, "recently_active": true, "ease_score": 33.62, "field": 10.59, "opposition": 1.47, "qual_gap": 3.36, "qualify_score": 603.75, "qualify_pos": 3, "seasons": 18, "nights_total": 218.51, "last_played": "2026-2027 S4"}, {"venue_id": 6743, "name": "Crumpled Horn", "address": "33-37 Corbetts Tey Road", "town": "Upminster", "postcode": "RM14 2AJ", "lat": 51.5540361, "lng": 0.2484553, "game_night": "Wednesday", "url": "https://www.redtoothpoker.com/league/6743", "rated": true, "recently_active": true, "ease_score": 31.9, "field": 15.55, "opposition": 0.48, "qual_gap": 6.09, "qualify_score": 480.97, "qualify_pos": 3, "seasons": 5, "nights_total": 57.24, "last_played": "2026-2027 S4"}, {"venue_id": 4286, "name": "Travellers Home", "address": "Long Lane", "town": "Kent", "postcode": "DA7 5AR", "lat": 51.46255439999999, "lng": 0.1519583, "game_night": "Tuesday", "url": "https://www.redtoothpoker.com/league/4286", "rated": true, "recently_active": true, "ease_score": 30.17, "field": 19.38, "opposition": -0.53, "qual_gap": 6.34, "qualify_score": 428.34, "qualify_pos": 3, "seasons": 20, "nights_total": 249.0, "last_played": "2026-2027 S4"}, {"venue_id": 4323, "name": "Crown & Crooked Billet", "address": "13 Cross Road", "town": "Woodford Bridge", "postcode": "IG8 8BN", "lat": 51.6073242, "lng": 0.061068599999998696, "game_night": "Sunday", "url": "https://www.redtoothpoker.com/league/4323", "rated": true, "recently_active": true, "ease_score": 28.45, "field": 13.75, "opposition": 0.9, "qual_gap": 3.96, "qualify_score": 514.33, "qualify_pos": 3, "seasons": 20, "nights_total": 252.0, "last_played": "2026-2027 S4"}, {"venue_id": 5252, "name": "Crown", "address": "28 Wickham Road", "town": "Croydon", "postcode": "CR0 8BA", "lat": 51.3737152, "lng": -0.05492100000003575, "game_night": "Tuesday", "url": "https://www.redtoothpoker.com/league/5252", "rated": true, "recently_active": true, "ease_score": 26.72, "field": 19.58, "opposition": -0.6, "qual_gap": 6.94, "qualify_score": 461.06, "qualify_pos": 3, "seasons": 20, "nights_total": 252.0, "last_played": "2026-2027 S4"}, {"venue_id": 6159, "name": "Horse & Groom", "address": "131 Merton High Street", "town": "Wimbledon", "postcode": "SW19 1DE", "lat": 51.41550059999999, "lng": -0.1917388, "game_night": "Monday", "url": "https://www.redtoothpoker.com/league/6159", "rated": true, "recently_active": true, "ease_score": 25.0, "field": 15.72, "opposition": 0.71, "qual_gap": 3.5, "qualify_score": 459.19, "qualify_pos": 3, "seasons": 12, "nights_total": 148.03, "last_played": "2026-2027 S4"}, {"venue_id": 1265, "name": "Leather Bottle", "address": "277 Kingston Road, Merton", "town": "Wimbledon", "postcode": "SW19 3NW", "lat": 51.4124758, "lng": -0.2073644, "game_night": "Monday", "url": "https://www.redtoothpoker.com/league/1265", "rated": true, "recently_active": true, "ease_score": 23.28, "field": 19.13, "opposition": -0.02, "qual_gap": 4.95, "qualify_score": 446.35, "qualify_pos": 3, "seasons": 10, "nights_total": 124.0, "last_played": "2026-2027 S4"}, {"venue_id": 1703, "name": "Windsor", "address": "2 New London Street", "town": "London", "postcode": "EC3R 7NA", "lat": 51.511208, "lng": -0.079699, "game_night": "Wednesday", "url": "https://www.redtoothpoker.com/league/1703", "rated": true, "recently_active": true, "ease_score": 21.55, "field": 15.23, "opposition": 0.68, "qual_gap": 5.79, "qualify_score": 499.99, "qualify_pos": 3, "seasons": 20, "nights_total": 251.73, "last_played": "2026-2027 S4"}, {"venue_id": 4937, "name": "Star - Monday", "address": "89 Manor Road", "town": "Wallington", "postcode": "SM6 0DE", "lat": 51.3619689, "lng": -0.15035250000005362, "game_night": "Monday", "url": "https://www.redtoothpoker.com/league/4937", "rated": true, "recently_active": true, "ease_score": 19.83, "field": 11.72, "opposition": 1.39, "qual_gap": 6.29, "qualify_score": 584.42, "qualify_pos": 3, "seasons": 20, "nights_total": 248.0, "last_played": "2026-2027 S4"}, {"venue_id": 2207, "name": "Alleyns Head", "address": "Park Hall Road", "town": "London", "postcode": "SE21 8BW", "lat": 51.435875, "lng": -0.090624, "game_night": "Tuesday", "url": "https://www.redtoothpoker.com/league/2207", "rated": true, "recently_active": true, "ease_score": 18.1, "field": 8.39, "opposition": 3.4, "qual_gap": -3.09, "qualify_score": 626.58, "qualify_pos": 3, "seasons": 19, "nights_total": 231.55, "last_played": "2026-2027 S4"}, {"venue_id": 6472, "name": "Daylight Inn", "address": "Station Square", "town": "Orpington", "postcode": "BR5 1LZ", "lat": 51.3889916, "lng": 0.0751734, "game_night": "Tuesday", "url": "https://www.redtoothpoker.com/league/6472", "rated": true, "recently_active": true, "ease_score": 16.38, "field": 14.93, "opposition": 1.58, "qual_gap": 5.18, "qualify_score": 510.6, "qualify_pos": 3, "seasons": 4, "nights_total": 47.0, "last_played": "2026-2027 S4"}, {"venue_id": 3312, "name": "St Johns Deaf Poker Club", "address": "258 Green Lanes, Manor House", "town": "Hackney", "postcode": "N4 2HE", "lat": 51.5697961, "lng": -0.09416620000001785, "game_night": "Monday", "url": "https://www.redtoothpoker.com/league/3312", "rated": true, "recently_active": true, "ease_score": 14.66, "field": 23.31, "opposition": -0.92, "qual_gap": 8.03, "qualify_score": 427.19, "qualify_pos": 3, "seasons": 18, "nights_total": 230.0, "last_played": "2026-2027 S4"}, {"venue_id": 4951, "name": "South Norwood & Woodside Social Club", "address": "12 Enmore Rd", "town": "London", "postcode": "SE25 5NQ", "lat": 51.3932053, "lng": -0.06925810000007004, "game_night": "Monday", "url": "https://www.redtoothpoker.com/league/4951", "rated": true, "recently_active": true, "ease_score": 12.93, "field": 17.84, "opposition": 0.31, "qual_gap": 6.38, "qualify_score": 469.79, "qualify_pos": 3, "seasons": 20, "nights_total": 252.0, "last_played": "2026-2027 S4"}, {"venue_id": 6101, "name": "Victoria Club", "address": "11 Victoria Road", "town": "Coulsdon", "postcode": "CR5 2NN", "lat": 51.32123199999999, "lng": -0.1367502, "game_night": "Monday", "url": "https://www.redtoothpoker.com/league/6101", "rated": true, "recently_active": true, "ease_score": 11.21, "field": 15.15, "opposition": 0.67, "qual_gap": 8.3, "qualify_score": 523.06, "qualify_pos": 3, "seasons": 15, "nights_total": 185.0, "last_played": "2026-2027 S4"}, {"venue_id": 5098, "name": "White Horse", "address": "1 Selhurst Road", "town": "Croydon", "postcode": "SE25 5PP", "lat": 51.3893578, "lng": -0.0896322, "game_night": "Wednesday", "url": "https://www.redtoothpoker.com/league/5098", "rated": true, "recently_active": true, "ease_score": 9.48, "field": 9.95, "opposition": 2.74, "qual_gap": 1.69, "qualify_score": 609.3, "qualify_pos": 3, "seasons": 12, "nights_total": 143.0, "last_played": "2026-2027 S4"}, {"venue_id": 5961, "name": "Orford House Social Club (private members club)", "address": "73 Orford Road", "town": "Walthamstow", "postcode": "E17 9QR", "lat": 51.5815122, "lng": -0.0153021, "game_night": "Tuesday", "url": "https://www.redtoothpoker.com/league/5961", "rated": true, "recently_active": true, "ease_score": 7.76, "field": 22.41, "opposition": 0.19, "qual_gap": 5.47, "qualify_score": 396.27, "qualify_pos": 3, "seasons": 17, "nights_total": 207.0, "last_played": "2026-2027 S4"}, {"venue_id": 3171, "name": "Ailsa Tavern", "address": "263 St Margarets Road", "town": "Twickenham", "postcode": "TW1 1NJ", "lat": 51.4603197, "lng": -0.3230432, "game_night": "Tuesday", "url": "https://www.redtoothpoker.com/league/3171", "rated": true, "recently_active": true, "ease_score": 6.03, "field": 22.85, "opposition": 0.24, "qual_gap": 7.21, "qualify_score": 403.51, "qualify_pos": 3, "seasons": 20, "nights_total": 252.59, "last_played": "2026-2027 S4"}, {"venue_id": 5871, "name": "Royal British Legion", "address": "541 Becontree Avenue", "town": "Dagenham", "postcode": "RM8 3JP", "lat": 51.55919410000001, "lng": 0.136637, "game_night": "Tuesday", "url": "https://www.redtoothpoker.com/league/5871", "rated": true, "recently_active": true, "ease_score": 4.31, "field": 26.25, "opposition": 0.04, "qual_gap": 7.94, "qualify_score": 408.29, "qualify_pos": 3, "seasons": 19, "nights_total": 242.0, "last_played": "2026-2027 S4"}, {"venue_id": 6618, "name": "Fatling", "address": "109 High Street", "town": "Hornchurch", "postcode": "RM11 1TX", "lat": 51.5626901, "lng": 0.2196046, "game_night": "Monday", "url": "https://www.redtoothpoker.com/league/6618", "rated": true, "recently_active": true, "ease_score": 2.59, "field": 32.18, "opposition": -0.57, "qual_gap": 7.98, "qualify_score": 361.13, "qualify_pos": 3, "seasons": 7, "nights_total": 85.0, "last_played": "2026-2027 S4"}, {"venue_id": 4263, "name": "Rhodrons Club", "address": "Rhodrons Avenue", "town": "Chessington", "postcode": "KT9 1BA", "lat": 51.36646229999999, "lng": -0.30593899999996665, "game_night": "Thursday", "url": "https://www.redtoothpoker.com/league/4263", "rated": true, "recently_active": true, "ease_score": 0.86, "field": 29.89, "opposition": -0.4, "qual_gap": 8.66, "qualify_score": 384.39, "qualify_pos": 3, "seasons": 20, "nights_total": 250.0, "last_played": "2026-2027 S4"}, {"venue_id": 3751, "name": "Sweet Jerk", "address": "256-258 High Street", "town": "Beckenham", "postcode": "BR3 1DZ", "lat": 51.40675880000001, "lng": -0.0304399, "game_night": "Wednesday", "url": "https://www.redtoothpoker.com/league/3751", "rated": false, "recently_active": true, "ease_score": null, "field": 6.89, "opposition": 1.51, "qual_gap": 5.72, "qualify_score": 590.0, "qualify_pos": 3, "seasons": 1, "nights_total": 9.0, "last_played": "2026-2027 S4"}, {"venue_id": 3769, "name": "Danson Stables", "address": "Danson Park, Bexley Heath", "town": "London", "postcode": "DA6 8HL", "lat": 51.455769, "lng": 0.122579, "game_night": "Wednesday", "url": "https://www.redtoothpoker.com/league/3769", "rated": false, "recently_active": false, "ease_score": null, "field": 4.13, "opposition": -0.78, "qual_gap": -47.45, "qualify_score": 170.0, "qualify_pos": 3, "seasons": 1, "nights_total": 5.82, "last_played": "2026-2027 S1"}, {"venue_id": 3798, "name": "Railway Hotel", "address": "Station Lane", "town": "Hornchurch", "postcode": "RM12 6SB", "lat": 51.5546495, "lng": 0.21918849999997292, "game_night": "Tuesday", "url": "https://www.redtoothpoker.com/league/3798", "rated": false, "recently_active": false, "ease_score": null, "field": null, "opposition": null, "qual_gap": null, "qualify_score": null, "qualify_pos": null, "seasons": null, "nights_total": null, "last_played": null}, {"venue_id": 3881, "name": "Torch", "address": "1-5 Bridge Road", "town": "Wembley", "postcode": "HA9 9AB", "lat": 51.564453, "lng": -0.277858, "game_night": "Wednesday", "url": "https://www.redtoothpoker.com/league/3881", "rated": false, "recently_active": false, "ease_score": null, "field": null, "opposition": null, "qual_gap": null, "qualify_score": null, "qualify_pos": null, "seasons": null, "nights_total": null, "last_played": null}, {"venue_id": 4215, "name": "Golden Fleece", "address": "166 Capel Road, Manor Park", "town": "London", "postcode": "E12 5DB", "lat": 51.5546647, "lng": 0.045055, "game_night": "Tuesday", "url": "https://www.redtoothpoker.com/league/4215", "rated": false, "recently_active": false, "ease_score": null, "field": null, "opposition": null, "qual_gap": null, "qualify_score": null, "qualify_pos": null, "seasons": null, "nights_total": null, "last_played": null}, {"venue_id": 4346, "name": "Pear Tree", "address": "908-912 Brighton Rd", "town": "Purley", "postcode": "CR8 2LN", "lat": 51.3395897, "lng": -0.11560389999999643, "game_night": "Monday", "url": "https://www.redtoothpoker.com/league/4346", "rated": false, "recently_active": false, "ease_score": null, "field": null, "opposition": null, "qual_gap": null, "qualify_score": null, "qualify_pos": null, "seasons": null, "nights_total": null, "last_played": null}, {"venue_id": 4360, "name": "Phoenix", "address": "51 Moscow Road", "town": "London", "postcode": "W2 4AL", "lat": 51.512297, "lng": -0.1899308, "game_night": "Monday", "url": "https://www.redtoothpoker.com/league/4360", "rated": false, "recently_active": false, "ease_score": null, "field": null, "opposition": null, "qual_gap": null, "qualify_score": null, "qualify_pos": null, "seasons": null, "nights_total": null, "last_played": null}, {"venue_id": 5408, "name": "Morgan", "address": "1 Clydesdale Way", "town": "Belvedere", "postcode": "DA17 6FD", "lat": 51.4970008, "lng": 0.15686059999995905, "game_night": "Wednesday", "url": "https://www.redtoothpoker.com/league/5408", "rated": false, "recently_active": false, "ease_score": null, "field": 6.12, "opposition": -3.53, "qual_gap": -8.04, "qualify_score": 450.0, "qualify_pos": 3, "seasons": 1, "nights_total": 8.0, "last_played": "2025-2026 S3"}, {"venue_id": 5952, "name": "Shy Horse", "address": "423 Leatherhead Road", "town": "Chessington", "postcode": "KT9 2NQ", "lat": 51.3386682, "lng": -0.3192727, "game_night": "Tuesday", "url": "https://www.redtoothpoker.com/league/5952", "rated": false, "recently_active": false, "ease_score": null, "field": null, "opposition": null, "qual_gap": null, "qualify_score": null, "qualify_pos": null, "seasons": null, "nights_total": null, "last_played": null}, {"venue_id": 6415, "name": "George", "address": "250 Haverstock Hill", "town": "London", "postcode": "NW3 2AE", "lat": 51.5516197, "lng": -0.1660552, "game_night": "Tuesday", "url": "https://www.redtoothpoker.com/league/6415", "rated": false, "recently_active": false, "ease_score": null, "field": null, "opposition": null, "qual_gap": null, "qualify_score": null, "qualify_pos": null, "seasons": null, "nights_total": null, "last_played": null}, {"venue_id": 6749, "name": "Kilburn Bridge", "address": "77 Kilburn High Road", "town": "London", "postcode": "NW6 6HY", "lat": 51.5374722, "lng": -0.1933111, "game_night": "Tuesday", "url": "https://www.redtoothpoker.com/league/6749", "rated": false, "recently_active": false, "ease_score": null, "field": null, "opposition": null, "qual_gap": null, "qualify_score": null, "qualify_pos": null, "seasons": null, "nights_total": null, "last_played": null}, {"venue_id": 6854, "name": "Crown", "address": "285 High Street", "town": "Sutton", "postcode": "SM1 1LD", "lat": 51.3679944, "lng": -0.1953492, "game_night": "Thursday", "url": "https://www.redtoothpoker.com/league/6854", "rated": false, "recently_active": false, "ease_score": null, "field": null, "opposition": null, "qual_gap": null, "qualify_score": null, "qualify_pos": null, "seasons": null, "nights_total": null, "last_played": null}, {"venue_id": 6938, "name": "Hare & Hounds", "address": "229 Ruislip Rd", "town": "Greenford", "postcode": "UB6 9RZ", "lat": 51.5318465, "lng": -0.3671514, "game_night": "Monday", "url": "https://www.redtoothpoker.com/league/6938", "rated": false, "recently_active": false, "ease_score": null, "field": null, "opposition": null, "qual_gap": null, "qualify_score": null, "qualify_pos": null, "seasons": null, "nights_total": null, "last_played": null}, {"venue_id": 6957, "name": "Pipe Major", "address": "1 Yew Tree Avenue", "town": "Dagenham", "postcode": "RM10 7FN", "lat": 51.5461254, "lng": 0.1665745, "game_night": "Wednesday", "url": "https://www.redtoothpoker.com/league/6957", "rated": false, "recently_active": false, "ease_score": null, "field": null, "opposition": null, "qual_gap": null, "qualify_score": null, "qualify_pos": null, "seasons": null, "nights_total": null, "last_played": null}, {"venue_id": 6993, "name": "Saxon King", "address": "Petersfield Avenue, Harold Hill", "town": "Romford", "postcode": "RM3 9PP", "lat": 51.60409019999999, "lng": 0.2362391, "game_night": "Thursday", "url": "https://www.redtoothpoker.com/league/6993", "rated": false, "recently_active": true, "ease_score": null, "field": 8.89, "opposition": -0.58, "qual_gap": 0.85, "qualify_score": 470.0, "qualify_pos": 3, "seasons": 1, "nights_total": 9.0, "last_played": "2026-2027 S4"}, {"venue_id": 6994, "name": "Kings Head", "address": "84 High Street", "town": "Barnet", "postcode": "EN5 5SN", "lat": 51.6534993, "lng": -0.2008589, "game_night": "Wednesday", "url": "https://www.redtoothpoker.com/league/6994", "rated": false, "recently_active": true, "ease_score": null, "field": 10.62, "opposition": -0.13, "qual_gap": 1.22, "qualify_score": 310.0, "qualify_pos": 3, "seasons": 1, "nights_total": 8.0, "last_played": "2026-2027 S4"}, {"venue_id": 7007, "name": "Grey Horse Smok'd (Mon)", "address": "46 Richmond Road", "town": "Kingston-upon-Thames", "postcode": "KT2 5EE", "lat": 51.4142136, "lng": -0.3004212, "game_night": "Monday", "url": "https://www.redtoothpoker.com/league/7007", "rated": false, "recently_active": true, "ease_score": null, "field": 3.4, "opposition": -4.28, "qual_gap": -20.59, "qualify_score": 150.0, "qualify_pos": 3, "seasons": 1, "nights_total": 5.0, "last_played": "2026-2027 S4"}];const META = {"generated": "19 Dec 2026", "years": "2022\u20132027"};</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const NIGHTS = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+
+function mix(a, b, t) {
+  const p = h => [1,3,5].map(i => parseInt(h.slice(i,i+2),16));
+  const [x, y] = [p(a), p(b)];
+  return '#' + x.map((v,i) => Math.round(v + (y[i]-v)*t).toString(16).padStart(2,'0')).join('');
+}
+function colour(v) {
+  if (!v.rated) return null;
+  const t = v.ease_score / 100;
+  return t < .5 ? mix('#d73027','#f2b53a',t*2) : mix('#f2b53a','#1a9850',(t-.5)*2);
+}
+const noneCol = () => getComputedStyle(document.documentElement).getPropertyValue('--none').trim() || '#a9b1af';
+const fmt = (x, d=0) => x == null || Number.isNaN(x) ? '–' : Number(x).toFixed(d);
+const signed = x => x == null || Number.isNaN(x) ? '–' : (x > 0 ? '+' : '') + x.toFixed(1);
+
+const state = { night: 'All', activeOnly: true, selected: null };
+const rated = DATA.filter(v => v.rated);
+document.getElementById('lede').innerHTML =
+  `<b>${DATA.length}</b> Redtooth venues, scored on <b>${esc(META.years)}</b> of league tables. ` +
+  `Green pubs have smaller fields, weaker regulars and a lower bar to qualify.`;
+document.getElementById('foot').innerHTML =
+  `Data scraped ${esc(META.generated)} from <a href="https://www.redtoothpoker.com/venues/find">redtoothpoker.com</a>. ` +
+  `Score is a first-pass model; venues need ~1 season of recent data to be coloured.`;
+
+const nightsPresent = NIGHTS.filter(n => DATA.some(v => v.game_night === n));
+const filters = document.getElementById('filters');
+filters.innerHTML = ['All', ...nightsPresent].map(n =>
+  `<button type="button" id="f-${n}" data-n="${n}" aria-pressed="${n==='All'}">${n==='All'?'All nights':n.slice(0,3)}</button>`).join('') +
+  `<button type="button" id="f-active" data-a="1" aria-pressed="true">Active only</button>`;
+filters.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.a) state.activeOnly = !state.activeOnly; else state.night = b.dataset.n;
+  render();
+});
+
+let map = null, markers = {};
+if (window.L) {
+  map = L.map('map', { zoomControl: true, attributionControl: true }).setView([51.505, -0.11], 10);
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches && document.documentElement.dataset.theme !== 'light'
+            || document.documentElement.dataset.theme === 'dark';
+  const tiles = L.tileLayer(`https://{s}.basemaps.cartocdn.com/${dark ? 'dark_all' : 'light_all'}/{z}/{x}/{y}{r}.png`, {
+    attribution: '&copy; OpenStreetMap contributors &copy; CARTO', subdomains: 'abcd', maxZoom: 19 }).addTo(map);
+  let tileErrors = 0;
+  tiles.on('tileerror', () => { if (++tileErrors === 3) document.getElementById('tilenote').hidden = false; });
+  for (const v of DATA) {
+    const m = L.circleMarker([v.lat, v.lng], { radius: v.rated ? 9 : 6, weight: 2, color: '#fff',
+      fillColor: colour(v) || noneCol(), fillOpacity: v.recently_active ? .95 : .45 });
+    m.bindPopup(() => popup(v), { maxWidth: 300 });
+    m.on('click', () => select(v.venue_id, false));
+    markers[v.venue_id] = m;
+  }
+  const b = L.latLngBounds(DATA.map(v => [v.lat, v.lng])); if (b.isValid()) map.fitBounds(b, { padding: [20,20] });
+} else {
+  document.getElementById('map').innerHTML = '<p style="padding:20px">The map library could not load. The ranked list still works.</p>';
+}
+
+function badge(v, cls='badge') {
+  const c = colour(v);
+  return c ? `<span class="${cls}" style="background:${c}">${Math.round(v.ease_score)}</span>` : `<span class="${cls} na">n/a</span>`;
+}
+
+function popup(v) {
+  return `<div class="pop">
+    <h2>${esc(v.name)}</h2>
+    <div class="addr">${esc(v.address)}, ${esc(v.town)} ${esc(v.postcode)}</div>
+    <div class="score">${badge(v)}<div><b>${v.rated ? 'Ease score ' + Math.round(v.ease_score) + ' / 100' : 'Not enough recent data'}</b><br><span style="color:var(--mute);font-size:13px">${esc(v.game_night)} nights</span></div></div>
+    <dl>
+      <dt>Players per night</dt><dd>${fmt(v.field,1)}</dd>
+      <dt>Regulars' strength</dt><dd>${signed(v.opposition)} pts/game vs London avg</dd>
+      <dt>Top ${esc(v.qualify_pos ?? 3)} qualify with</dt><dd>~${fmt(v.qualify_score)} pts a season</dd>
+      <dt>Bar above average</dt><dd>${signed(v.qual_gap)} pts/night</dd>
+      <dt>Data</dt><dd>${fmt(v.seasons)} seasons, ${fmt(v.nights_total)} nights</dd>
+      <dt>Last played</dt><dd>${esc(v.last_played ?? '–')}</dd>
+    </dl>
+    <a href="${esc(v.url)}" target="_blank" rel="noopener">League table on Redtooth ↗</a>
+  </div>`;
+}
+
+function visible(v) {
+  return (state.night === 'All' || v.game_night === state.night) && (!state.activeOnly || v.recently_active);
+}
+
+function render() {
+  for (const b of filters.querySelectorAll('button'))
+    b.setAttribute('aria-pressed', b.dataset.a ? state.activeOnly : b.dataset.n === state.night);
+  const shown = DATA.filter(visible).sort((a, b) => (b.ease_score ?? -1) - (a.ease_score ?? -1));
+  document.getElementById('count').textContent =
+    `${shown.length} venue${shown.length === 1 ? '' : 's'}, easiest first`;
+  document.getElementById('list').innerHTML = shown.map(v => `
+    <li class="row${v.recently_active ? '' : ' inactive'}${state.selected === v.venue_id ? ' on' : ''}" tabindex="0" id="v-${v.venue_id}" data-id="${v.venue_id}">
+      ${badge(v)}
+      <div><div class="nm">${esc(v.name)}</div><div class="sub">${esc(v.town)} · ${esc(v.game_night)}</div></div>
+      <div class="fld"><b>${fmt(v.field,0)}</b>per night</div>
+    </li>`).join('');
+  if (map) for (const v of DATA) {
+    const m = markers[v.venue_id];
+    if (visible(v)) { if (!map.hasLayer(m)) m.addTo(map); } else if (map.hasLayer(m)) m.remove();
+  }
+}
+
+function select(id, fly = true) {
+  state.selected = id;
+  for (const r of document.querySelectorAll('.row')) r.classList.toggle('on', +r.dataset.id === id);
+  const v = DATA.find(x => x.venue_id === id);
+  if (map && v && fly) { map.flyTo([v.lat, v.lng], 14, { duration: .6 }); markers[id].openPopup(); }
+  if (!fly) document.getElementById('v-' + id)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+const list = document.getElementById('list');
+list.addEventListener('click', e => { const r = e.target.closest('.row'); if (r) select(+r.dataset.id); });
+list.addEventListener('keydown', e => { const r = e.target.closest('.row'); if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); select(+r.dataset.id); } });
+render();
+}
+</script>

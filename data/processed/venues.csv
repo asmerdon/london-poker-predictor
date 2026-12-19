@@ -1,0 +1,76 @@
+venue_id,name,address,town,postcode,lat,lng,game_night,site_active_flag,url,region,borough
+832,Woodcote Flying Club,"Hillcrest House, 51a Woodcote Road",Wallington,SM6 0LT,51.358138,-0.1492141,Thursday,1,https://www.redtoothpoker.com/league/832,London,Sutton
+1265,Leather Bottle,"277 Kingston Road, Merton",Wimbledon,SW19 3NW,51.4124758,-0.2073644,Monday,1,https://www.redtoothpoker.com/league/1265,London,Merton
+1703,Windsor,2 New London Street,London,EC3R 7NA,51.511208,-0.079699,Wednesday,1,https://www.redtoothpoker.com/league/1703,London,City of London
+2207,Alleyns Head,Park Hall Road,London,SE21 8BW,51.435875,-0.090624,Tuesday,0,https://www.redtoothpoker.com/league/2207,London,Lambeth
+2823,Albion,2 Rainham Road,Rainham,RM13 8SS,51.5233252,0.1920027,Thursday,0,https://www.redtoothpoker.com/league/2823,London,Havering
+3067,Seven Stars,Foots Cray High Street,Sidcup,DA14 5HJ,51.4185817,0.1187094,Thursday,0,https://www.redtoothpoker.com/league/3067,London,Bexley
+3112,Jolly Fenman - Tues,"64-68 Blackfen Road, Sidcup",Kent,DA15 8SW,51.451514,0.092156,Tuesday,1,https://www.redtoothpoker.com/league/3112,London,Bexley
+3114,Five Bells,165-167 Eastend Road,"Finchley, London",N2 0LZ,51.5903138,-0.1717877,Wednesday,1,https://www.redtoothpoker.com/league/3114,London,Barnet
+3171,Ailsa Tavern,263 St Margarets Road,Twickenham,TW1 1NJ,51.4603197,-0.3230432,Tuesday,0,https://www.redtoothpoker.com/league/3171,London,Richmond upon Thames
+3231,Chessington Oak,Moor Lane,Chessington,KT9 1HX,51.3642526,-0.2974303,Monday,1,https://www.redtoothpoker.com/league/3231,London,Kingston upon Thames
+3312,St Johns Deaf Poker Club,"258 Green Lanes, Manor House",Hackney,N4 2HE,51.5697961,-0.09416620000001785,Monday,1,https://www.redtoothpoker.com/league/3312,London,Hackney
+3377,Green Man,"green man lane, Bedfont",Bedfont,TW14 8AR,51.4651744,-0.41618719999996756,Thursday,1,https://www.redtoothpoker.com/league/3377,London,Hounslow
+3541,Flav'r,37 America Street,London,SE1 0NJ,51.504524,-0.0961128,Monday,0,https://www.redtoothpoker.com/league/3541,London,Southwark
+3751,Sweet Jerk,256-258 High Street,Beckenham,BR3 1DZ,51.40675880000001,-0.0304399,Wednesday,1,https://www.redtoothpoker.com/league/3751,London,Bromley
+3769,Danson Stables,"Danson Park, Bexley Heath",London,DA6 8HL,51.455769,0.122579,Wednesday,1,https://www.redtoothpoker.com/league/3769,London,Bexley
+3797,Railway Bell,"87 George Lane, South Woodford",Essex,E18 1JJ,51.5917647,0.0282529,Monday,1,https://www.redtoothpoker.com/league/3797,London,Redbridge
+3798,Railway Hotel,Station Lane,Hornchurch,RM12 6SB,51.5546495,0.21918849999997292,Tuesday,1,https://www.redtoothpoker.com/league/3798,London,Havering
+3881,Torch,1-5 Bridge Road,Wembley,HA9 9AB,51.564453,-0.277858,Wednesday,1,https://www.redtoothpoker.com/league/3881,London,Brent
+4215,Golden Fleece,"166 Capel Road, Manor Park",London,E12 5DB,51.5546647,0.045055,Tuesday,1,https://www.redtoothpoker.com/league/4215,London,Newham
+4263,Rhodrons Club,Rhodrons Avenue,Chessington,KT9 1BA,51.36646229999999,-0.30593899999996665,Thursday,1,https://www.redtoothpoker.com/league/4263,London,Kingston upon Thames
+4286,Travellers Home,Long Lane,Kent,DA7 5AR,51.46255439999999,0.1519583,Tuesday,0,https://www.redtoothpoker.com/league/4286,London,Bexley
+4323,Crown & Crooked Billet,13 Cross Road,Woodford Bridge,IG8 8BN,51.6073242,0.061068599999998696,Sunday,0,https://www.redtoothpoker.com/league/4323,London,Redbridge
+4346,Pear Tree,908-912 Brighton Rd,Purley,CR8 2LN,51.3395897,-0.11560389999999643,Monday,0,https://www.redtoothpoker.com/league/4346,London,Croydon
+4360,Phoenix,51 Moscow Road,London,W2 4AL,51.512297,-0.1899308,Monday,0,https://www.redtoothpoker.com/league/4360,London,Westminster
+4384,Kings Head,86 Upper Tooting Road,Tooting,SW17 7PB,51.4341584,-0.16270289999999932,Sunday,0,https://www.redtoothpoker.com/league/4384,London,Wandsworth
+4630,Woodman,6 High Street,Carshalton,SM5 3AG,51.3651527,-0.1612282,Tuesday,1,https://www.redtoothpoker.com/league/4630,London,Sutton
+4665,Ebb & Flow,59-61 The High Street,Sutton,SM1 1DT,51.3615495,-0.1926148,Wednesday,1,https://www.redtoothpoker.com/league/4665,London,Sutton
+4937,Star - Monday,89 Manor Road,Wallington,SM6 0DE,51.3619689,-0.15035250000005362,Monday,1,https://www.redtoothpoker.com/league/4937,London,Sutton
+4951,South Norwood & Woodside Social Club,12 Enmore Rd,London,SE25 5NQ,51.3932053,-0.06925810000007004,Monday,0,https://www.redtoothpoker.com/league/4951,London,Croydon
+5098,White Horse,1 Selhurst Road,Croydon,SE25 5PP,51.3893578,-0.0896322,Wednesday,0,https://www.redtoothpoker.com/league/5098,London,Croydon
+5193,Sun,21 Drury Lane,London,WC2B 5RH,51.51509739999999,-0.1232179,Tuesday,0,https://www.redtoothpoker.com/league/5193,London,Camden
+5252,Crown,28 Wickham Road,Croydon,CR0 8BA,51.3737152,-0.05492100000003575,Tuesday,0,https://www.redtoothpoker.com/league/5252,London,Croydon
+5408,Morgan,1 Clydesdale Way,Belvedere,DA17 6FD,51.4970008,0.15686059999995905,Wednesday,1,https://www.redtoothpoker.com/league/5408,London,Bexley
+5473,Greencoat Boy,2 Greencoat Pl,Westminster,SW1P 1PJ,51.4962877,-0.1360047,Monday,0,https://www.redtoothpoker.com/league/5473,London,Westminster
+5659,O'Neills,Station Rd,Ilford,IG1 4DW,51.5588634,0.07081989999999999,Thursday,0,https://www.redtoothpoker.com/league/5659,London,Redbridge
+5696,Colby Arms,132 Gipsy Hill,London,SE19 1PW,51.4250025,-0.0834417,Thursday,1,https://www.redtoothpoker.com/league/5696,London,Southwark
+5786,Pride of Pimlico,85 Tachbrook St,London,SW1V 2QA,51.4897295,-0.1350927,Wednesday,0,https://www.redtoothpoker.com/league/5786,London,Westminster
+5823,Pawleyne Arms,156 High Street,Penge,SE20 7EU,51.4141808,-0.0521696,Tuesday,0,https://www.redtoothpoker.com/league/5823,London,Bromley
+5836,Jolly Fenman - Thurs,64-68 Blackfen Road,Sidcup,DA15 8SW,51.4515141,0.0921825,Thursday,0,https://www.redtoothpoker.com/league/5836,London,Bexley
+5854,Queens Head,2 High Street,Chislehurst,BR7 5AN,51.4181861,0.06787689999999999,Monday,0,https://www.redtoothpoker.com/league/5854,London,Bromley
+5871,Royal British Legion,541 Becontree Avenue,Dagenham,RM8 3JP,51.55919410000001,0.136637,Tuesday,1,https://www.redtoothpoker.com/league/5871,London,Barking and Dagenham
+5912,Matapan,Green Lane,Dagenham,RM8 1DJ,51.5614292,0.1408105,Monday,0,https://www.redtoothpoker.com/league/5912,London,Barking and Dagenham
+5952,Shy Horse,423 Leatherhead Road,Chessington,KT9 2NQ,51.3386682,-0.3192727,Tuesday,1,https://www.redtoothpoker.com/league/5952,London,Kingston upon Thames
+5961,Orford House Social Club (private members club),73 Orford Road,Walthamstow,E17 9QR,51.5815122,-0.0153021,Tuesday,0,https://www.redtoothpoker.com/league/5961,London,Waltham Forest
+5988,Queens Head,"73 High Street, Green Street Green",Orpington,BR6 6BQ,51.352933,0.0892398,Wednesday,0,https://www.redtoothpoker.com/league/5988,London,Bromley
+6065,Black Horse,"1446 High Road, Eastcote",Pinner,HA5 2EN,51.5847103,-0.406308,Monday,0,https://www.redtoothpoker.com/league/6065,London,Hillingdon
+6101,Victoria Club,11 Victoria Road,Coulsdon,CR5 2NN,51.32123199999999,-0.1367502,Monday,0,https://www.redtoothpoker.com/league/6101,London,Croydon
+6117,Genting Casino,"The Loft, Olympic Park, 312 Montifichet Road",London,E20 1ET,51.54363739999999,-0.0065364,Monday,1,https://www.redtoothpoker.com/league/6117,London,Newham
+6159,Horse & Groom,131 Merton High Street,Wimbledon,SW19 1DE,51.41550059999999,-0.1917388,Monday,1,https://www.redtoothpoker.com/league/6159,London,Merton
+6178,Star - Sunday,89 Manor Road,Wallington,SM6 0DE,51.3619601,-0.1503672,Sunday,0,https://www.redtoothpoker.com/league/6178,London,Sutton
+6306,Maxwell,6 Station Rd,Orpington,BR6 0RZ,51.3725391,0.0946166,Thursday,0,https://www.redtoothpoker.com/league/6306,London,Bromley
+6415,George,250 Haverstock Hill,London,NW3 2AE,51.5516197,-0.1660552,Tuesday,0,https://www.redtoothpoker.com/league/6415,London,Camden
+6472,Daylight Inn,Station Square,Orpington,BR5 1LZ,51.3889916,0.0751734,Tuesday,0,https://www.redtoothpoker.com/league/6472,London,Bromley
+6595,Nelson Arms,"15 Merton High Street, Colliers Wood",London,SW19 1DF,51.4158268,-0.1866822,Thursday,1,https://www.redtoothpoker.com/league/6595,London,Merton
+6602,Joiners,51 Ballards Lane,Finchley,N3 1XP,51.603392,-0.1913456,Monday,1,https://www.redtoothpoker.com/league/6602,London,Barnet
+6618,Fatling,109 High Street,Hornchurch,RM11 1TX,51.5626901,0.2196046,Monday,1,https://www.redtoothpoker.com/league/6618,London,Havering
+6663,Front Room,122-124 Station Road,Chingford,E4 6AB,51.63333249999999,0.008662399999999999,Tuesday,1,https://www.redtoothpoker.com/league/6663,London,Waltham Forest
+6743,Crumpled Horn,33-37 Corbetts Tey Road,Upminster,RM14 2AJ,51.5540361,0.2484553,Wednesday,0,https://www.redtoothpoker.com/league/6743,London,Havering
+6749,Kilburn Bridge,77 Kilburn High Road,London,NW6 6HY,51.5374722,-0.1933111,Tuesday,0,https://www.redtoothpoker.com/league/6749,London,Brent
+6815,Wishing Well,"11 Hall Lane, Chingford Mount",London,E4 8HH,51.6167773,-0.0189481,Monday,0,https://www.redtoothpoker.com/league/6815,London,Waltham Forest
+6828,Britannia Smok'd,44 Kipling Street,London,SE1 3RU,51.5011462,-0.0874789,Monday,0,https://www.redtoothpoker.com/league/6828,London,Southwark
+6829,Grey Horse Smok'd (Wed),46 Richmond Road,Kingston-upon-Thames,KT2 5EE,51.4142136,-0.3004212,Wednesday,0,https://www.redtoothpoker.com/league/6829,London,Kingston upon Thames
+6836,Dog & Duck,"74 Hoppers Road, Winchmore Hill",London,N21 3LH,51.6259324,-0.1044998,Tuesday,0,https://www.redtoothpoker.com/league/6836,London,Enfield
+6854,Crown,285 High Street,Sutton,SM1 1LD,51.3679944,-0.1953492,Thursday,0,https://www.redtoothpoker.com/league/6854,London,Sutton
+6858,Gravity Well Taproom,155 Midland Road,London,E10 6JT,51.5692912,-0.00641,Wednesday,1,https://www.redtoothpoker.com/league/6858,London,Waltham Forest
+6860,Addiscombe Social & Sports Club,Rear of 118-146 Morland Road,Croydon,CR0 6NE,51.3837657,-0.07653929999999999,Wednesday,0,https://www.redtoothpoker.com/league/6860,London,Croydon
+6862,Crooked Billet,100 High Street,Penge,SE20 7DT,51.4157697,-0.0530487,Wednesday,1,https://www.redtoothpoker.com/league/6862,London,Bromley
+6873,Croygas Sports Club,48 Mollison Drive,Wallington,SM6 9BY,51.3573453,-0.1293102,Wednesday,1,https://www.redtoothpoker.com/league/6873,London,Sutton
+6915,Greyhound,"Commonside, Keston",Bromley,BR2 6BP,51.3635842,0.02858699999999999,Monday,0,https://www.redtoothpoker.com/league/6915,London,Bromley
+6930,Weavers Arms,98 Newington Green Road,London,N1 4RG,51.5493834,-0.08699989999999999,Wednesday,1,https://www.redtoothpoker.com/league/6930,London,Islington
+6938,Hare & Hounds,229 Ruislip Rd,Greenford,UB6 9RZ,51.5318465,-0.3671514,Monday,0,https://www.redtoothpoker.com/league/6938,London,Ealing
+6957,Pipe Major,1 Yew Tree Avenue,Dagenham,RM10 7FN,51.5461254,0.1665745,Wednesday,1,https://www.redtoothpoker.com/league/6957,London,Barking and Dagenham
+6993,Saxon King,"Petersfield Avenue, Harold Hill",Romford,RM3 9PP,51.60409019999999,0.2362391,Thursday,0,https://www.redtoothpoker.com/league/6993,London,Havering
+6994,Kings Head,84 High Street,Barnet,EN5 5SN,51.6534993,-0.2008589,Wednesday,0,https://www.redtoothpoker.com/league/6994,London,Barnet
+7007,Grey Horse Smok'd (Mon),46 Richmond Road,Kingston-upon-Thames,KT2 5EE,51.4142136,-0.3004212,Monday,0,https://www.redtoothpoker.com/league/7007,London,Kingston upon Thames
