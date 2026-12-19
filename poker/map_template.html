@@ -1,5 +1,5 @@
 <title>London poker league map</title>
-<meta name="claude:search" content="An interactive map of Redtooth pub poker league venues across London, each pub coloured from green (easier to do well) to red (harder) by a score built from field size, strength of the regular players and the points needed to qualify. A ranked list beside the map can be filtered by game night and clicked to jump to a pub. Similar to a store locator or a heat-coloured venue finder.">
+<meta name="claude:search" content="An interactive map of Redtooth pub poker league venues across London, each pub showing your simulated chance of finishing in the qualifying places if you played there every week, coloured from red (low) to green (high). Pick your level from casual to strong to recolour the map, filter by game night, and open a pub for its win chance, field size and how tough the regulars are. Similar to a store locator crossed with a sports odds table.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -80,6 +80,15 @@ footer a{color:inherit}
   .filters,.count,footer{padding-left:16px;padding-right:16px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.levels{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:14px}
+.levels span{font-size:13px;color:var(--mute);margin-right:2px}
+.levels button{font:inherit;font-size:13px;min-height:36px;padding:0 12px;border-radius:18px;border:1px solid var(--line);background:var(--chip);color:var(--ink);cursor:pointer}
+.levels button[aria-pressed=true]{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+.levels button:focus-visible{outline:2px solid var(--easy);outline-offset:2px}
+.badge{font-size:14px;letter-spacing:-.02em}
+.pop .big{font-size:30px;font-weight:800;line-height:1}
+.how .hist{border-top:1px solid var(--line);margin-top:22px;padding-top:6px;color:var(--mute)}
+.how .hist h3{color:var(--ink)}
 </style>
 
 <div class="app">
@@ -87,7 +96,8 @@ footer a{color:inherit}
     <header>
       <h1>Where to play pub poker in London</h1>
       <p class="lede" id="lede">Loading venues…</p>
-      <div class="scale"><span>Harder</span><i></i><span>Easier</span><s title="Not enough recent data"></s><span>No data</span></div>
+      <div class="levels" id="levels" role="group" aria-label="Your level"><span>Your level</span></div>
+      <div class="scale"><span id="lo"></span><i></i><span id="hi"></span><s title="Not enough recent data"></s><span>No data</span></div>
       <button type="button" class="howbtn" id="howbtn">How the score works</button>
     </header>
     <div class="filters" id="filters" role="group" aria-label="Filter by game night"></div>
@@ -102,37 +112,47 @@ footer a{color:inherit}
   <div class="how">
     <button type="button" class="close" id="howclose">Close</button>
     <h2 id="how-title">How the score works</h2>
-    <p class="ver">Version 1: a weighted score built from league tables. A version based on simulating your chance of qualifying is in progress.</p>
+    <p class="ver">Version 2: your simulated chance of qualifying, from player ratings and night-by-night results.</p>
+
+    <h3>The question it answers</h3>
+    <p>If you played at this pub every week, how often would you finish in the qualifying places (the top 3 at every London venue)? The number on each pub is that chance, for the level you pick at the top.</p>
 
     <h3>The data</h3>
     <ul>
-      <li>Every Redtooth venue in Greater London (<span data-m="n_venues"></span> venues), found through the site's venue search on a grid of points and checked against postcodes.io.</li>
-      <li>Each venue's league table for every season of <span data-m="years"></span>: <span data-m="n_tables"></span> tables, <span data-m="n_rows"></span> player rows. Each row gives position, games played, total points and the qualifying line.</li>
-      <li>Every venue qualifies its top 3, whatever its size.</li>
+      <li><span data-m="n_venues"></span> Redtooth venues in Greater London, found through the site's venue search and checked against postcodes.io.</li>
+      <li>Every league table for <span data-m="years"></span>: <span data-m="n_tables"></span> tables, <span data-m="n_rows"></span> player rows.</li>
+      <li>Every player's week-by-week points for each of those seasons: <span data-m="player_nights"></span> player-nights over <span data-m="nights"></span> game nights. Points are fixed by finishing position (100, 80, 70, 60, 50, 40, 30, 20, then 10), so they give each night's finishing order for the top 8.</li>
     </ul>
 
-    <h3>Rebuilding each season</h3>
-    <p>Points are fixed by finishing position: 100, 80, 70, 60, 50, 40, 30, 20, then 10 for everyone else. So a table's total points and total games give the number of nights played and the average players per night. Checked against a season rebuilt night by night, it matched exactly.</p>
+    <h3>1. Rating every player</h3>
+    <p>Each night is treated as players being picked to finish first, then second, and so on, with stronger players more likely to be picked (a Plackett-Luce model, a cousin of chess Elo ratings). Ratings are the values that best explain every finishing order at every London venue. Recent nights count more, and players with few games are pulled toward average. <span data-m="people_rated"></span> people are rated.</p>
+    <p>Redtooth gives each person a new id at each pub, so people are linked by exact name between venues within 10 miles of each other. Players who play at several pubs put all the venues on one scale.</p>
 
-    <h3>Rating the regulars</h3>
-    <p>Each player's points per game minus the venue average shows how much better than a typical entrant they score. Redtooth gives each person a new id at each pub, so people are linked by exact name between venues within 10 miles of each other (<span data-m="n_linked"></span> people link up). Those players connect the venues: someone mid-table at one pub who dominates another suggests the second field is weaker. Player and venue strengths are solved together.</p>
-
-    <h3>The score</h3>
+    <h3>2. Simulating you</h3>
+    <p>For each pub, its last four seasons are replayed with the real attendance (who actually turned up each night), plus you, playing every night. Each night's result is drawn from the ratings; points are added up and the table is settled. Each season is played 2,000 times; recent seasons count more.</p>
     <div class="tbl"><table>
-      <tr><th>Feature</th><th>Meaning</th><th>Weight</th></tr>
-      <tr><td>Players per night</td><td>Fewer opponents means more wins and an easier top 3</td><td>35%</td></tr>
-      <tr><td>Regulars' strength</td><td>Average rating of the people you'd face</td><td>40%</td></tr>
-      <tr><td>Bar above average</td><td>Points a night above an average entrant needed to finish 3rd, if you played every week</td><td>25%</td></tr>
+      <tr><th>Level</th><th>Meaning</th></tr>
+      <tr><td>Casual</td><td>Better than 25% of the people you'd sit down with across London</td></tr>
+      <tr><td>Average</td><td>A typical opponent (median)</td></tr>
+      <tr><td>Good</td><td>Better than 75% of them</td></tr>
+      <tr><td>Strong</td><td>Better than 90% of them</td></tr>
     </table></div>
-    <p>Seasons are weighted by recency (two years old counts half). Each feature is standardised and combined with the weights above, venues with little data are pulled toward average, and the result is ranked into 0 to 100 among the <span data-m="n_rated"></span> venues with at least a season of recent data.</p>
+
+    <h3>3. Does the rating predict anything?</h3>
+    <p>Fitted on everything before the last year, then tested on that year's <span data-m="holdout_nights"></span> nights: the highest-rated player present won <span data-m="fav_win"></span> of nights, against <span data-m="chance_win"></span> if winners were random. Pub poker is mostly luck night to night, so most of the difference between venues comes from field size and how often the regulars turn up; skill shifts the odds at the margin.</p>
 
     <h3>Reading it</h3>
     <ul>
-      <li>The score is a rank, not a probability: 50 is the median London venue.</li>
-      <li>The weights were chosen by hand, not learned.</li>
-      <li>Field size does most of the work. Regulars' strength varies less between venues than you might expect.</li>
-      <li>"Active only" hides venues with no games in roughly the last two seasons.</li>
+      <li>Playing every week is itself a big edge: most regulars miss nights, and season points reward turning up. Where the top regulars never miss a week ("Top 3 regulars play" near 100%), qualifying is much harder than the field size suggests.</li>
+      <li>"Regulars' strength" ranks venues by the average rating of the people you'd face (1 = toughest).</li>
+      <li>"Top-100 players" counts London's 100 highest-rated players (30+ nights) who are regulars there.</li>
+      <li>Venues need at least one recent season of 6+ nights to get a number. "Active only" hides venues with no games in about the last two seasons.</li>
     </ul>
+
+    <div class="hist">
+      <h3>Version 1 (previous)</h3>
+      <p>A 0 to 100 rank combining players per night (35%), regulars' strength from points per game (40%) and the points needed above average to reach 3rd (25%), with hand-picked weights. It used only the season tables. Its score is still in the data as <code>v1_ease_score</code>.</p>
+    </div>
   </div>
 </dialog>
 
@@ -142,35 +162,48 @@ footer a{color:inherit}
 {
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const NIGHTS = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const LEVELS = [['casual','Casual'],['average','Average'],['good','Good'],['strong','Strong']];
+const pct = x => x == null ? '–' : Math.round(x * 100) + '%';
+const fmt = (x, d=0) => x == null || Number.isNaN(x) ? '–' : Number(x).toFixed(d);
 
 function mix(a, b, t) {
   const p = h => [1,3,5].map(i => parseInt(h.slice(i,i+2),16));
   const [x, y] = [p(a), p(b)];
   return '#' + x.map((v,i) => Math.round(v + (y[i]-v)*t).toString(16).padStart(2,'0')).join('');
 }
+// Fixed colour domain across levels, so switching level visibly recolours.
+const all = DATA.flatMap(v => LEVELS.map(([k]) => v['p_qualify_' + k])).filter(x => x != null).sort((a,b) => a-b);
+const q = f => all.length ? all[Math.min(all.length - 1, Math.floor(f * all.length))] : 0;
+const LO = q(.05), HI = Math.max(q(.95), LO + .01);
+document.getElementById('lo').textContent = pct(LO) + ' or less';
+document.getElementById('hi').textContent = pct(HI) + '+';
+
+const state = { night: 'All', activeOnly: true, selected: null, level: 'average' };
+const P = v => v['p_qualify_' + state.level];
 function colour(v) {
-  if (!v.rated) return null;
-  const t = v.ease_score / 100;
+  const p = P(v); if (p == null) return null;
+  const t = Math.max(0, Math.min(1, (p - LO) / (HI - LO)));
   return t < .5 ? mix('#d73027','#f2b53a',t*2) : mix('#f2b53a','#1a9850',(t-.5)*2);
 }
 const noneCol = () => getComputedStyle(document.documentElement).getPropertyValue('--none').trim() || '#a9b1af';
-const fmt = (x, d=0) => x == null || Number.isNaN(x) ? '–' : Number(x).toFixed(d);
-const signed = x => x == null || Number.isNaN(x) ? '–' : (x > 0 ? '+' : '') + x.toFixed(1);
 
-const state = { night: 'All', activeOnly: true, selected: null };
-const rated = DATA.filter(v => v.rated);
 document.getElementById('lede').innerHTML =
-  `<b>${DATA.length}</b> Redtooth venues, scored on <b>${esc(META.years)}</b> of league tables. ` +
-  `Green pubs have smaller fields, weaker regulars and a lower bar to qualify.`;
+  `Your chance of finishing in the qualifying places if you played every week, at each of <b>${DATA.length}</b> Redtooth venues. ` +
+  `Simulated from <b>${esc(META.years)}</b> of results.`;
 document.getElementById('foot').innerHTML =
-  `Data scraped ${esc(META.generated)} from <a href="https://www.redtoothpoker.com/venues/find">redtoothpoker.com</a>. ` +
-  `Score is a first-pass model; venues need ~1 season of recent data to be coloured.`;
-
+  `Data from <a href="https://www.redtoothpoker.com/venues/find">redtoothpoker.com</a>, scraped ${esc(META.generated)}. ` +
+  `Chances are model estimates, not guarantees.`;
 for (const el of document.querySelectorAll('[data-m]')) el.textContent = META[el.dataset.m] ?? '–';
+
 const how = document.getElementById('how');
 document.getElementById('howbtn').addEventListener('click', () => how.showModal ? how.showModal() : how.setAttribute('open', ''));
 document.getElementById('howclose').addEventListener('click', () => how.close ? how.close() : how.removeAttribute('open'));
 how.addEventListener('click', e => { if (e.target === how) how.close(); });
+
+const levels = document.getElementById('levels');
+levels.insertAdjacentHTML('beforeend', LEVELS.map(([k, label]) =>
+  `<button type="button" id="lv-${k}" data-l="${k}" aria-pressed="${k === state.level}">${label}</button>`).join(''));
+levels.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { state.level = b.dataset.l; render(); } });
 
 const nightsPresent = NIGHTS.filter(n => DATA.some(v => v.game_night === n));
 const filters = document.getElementById('filters');
@@ -195,8 +228,7 @@ if (window.L) {
   let tileErrors = 0;
   tiles.on('tileerror', () => { if (++tileErrors === 3) document.getElementById('tilenote').hidden = false; });
   for (const v of DATA) {
-    const m = L.circleMarker([v.lat, v.lng], { radius: v.rated ? 9 : 6, weight: 2, color: '#fff',
-      fillColor: colour(v) || noneCol(), fillOpacity: v.recently_active ? .95 : .45 });
+    const m = L.circleMarker([v.lat, v.lng], { radius: 9, weight: 2, color: '#fff', fillOpacity: v.recently_active ? .95 : .45 });
     m.bindPopup(() => popup(v), { maxWidth: 300 });
     m.on('click', () => select(v.venue_id, false));
     markers[v.venue_id] = m;
@@ -206,46 +238,51 @@ if (window.L) {
   document.getElementById('map').innerHTML = '<p style="padding:20px">The map library could not load. The ranked list still works.</p>';
 }
 
-function badge(v, cls='badge') {
+function badge(v) {
   const c = colour(v);
-  return c ? `<span class="${cls}" style="background:${c}">${Math.round(v.ease_score)}</span>` : `<span class="${cls} na">n/a</span>`;
+  return c ? `<span class="badge" style="background:${c}">${pct(P(v))}</span>` : `<span class="badge na">n/a</span>`;
 }
 
 function popup(v) {
+  const L = state.level, label = LEVELS.find(l => l[0] === L)[1].toLowerCase();
+  const has = P(v) != null;
   return `<div class="pop">
     <h2>${esc(v.name)}</h2>
     <div class="addr">${esc(v.address)}, ${esc(v.town)} ${esc(v.postcode)}</div>
-    <div class="score">${badge(v)}<div><b>${v.rated ? 'Ease score ' + Math.round(v.ease_score) + ' / 100' : 'Not enough recent data'}</b><br><span style="color:var(--mute);font-size:13px">${esc(v.game_night)} nights</span></div></div>
+    <div class="score">${badge(v)}<div><b>${has ? 'Chance of qualifying' : 'Not enough recent data'}</b><br><span style="color:var(--mute);font-size:13px">${has ? 'as a' + (label === 'average' ? 'n ' : ' ') + label + ' player, every week' : ''}</span></div></div>
     <dl>
-      <dt>Players per night</dt><dd>${fmt(v.field,1)}</dd>
-      <dt>Regulars' strength</dt><dd>${signed(v.opposition)} pts/game vs London avg</dd>
-      <dt>Top ${esc(v.qualify_pos ?? 3)} qualify with</dt><dd>~${fmt(v.qualify_score)} pts a season</dd>
-      <dt>Bar above average</dt><dd>${signed(v.qual_gap)} pts/night</dd>
-      <dt>Data</dt><dd>${fmt(v.seasons)} seasons, ${fmt(v.nights_total)} nights</dd>
+      <dt>Game night</dt><dd>${esc(v.game_night)}</dd>
+      ${has ? `<dt>Win a given night</dt><dd>${pct(v['p_win_night_' + L])}</dd>
+      <dt>Points per night</dt><dd>${fmt(v['points_per_night_' + L])}</dd>` : ''}
+      <dt>Players per night</dt><dd>${fmt(v.field, 1)}</dd>
+      <dt>Top 3 regulars play</dt><dd>${v.regular_attendance != null ? pct(v.regular_attendance) + ' of nights' : '–'}</dd>
+      <dt>Regulars' strength</dt><dd>${v.field_rank ? `${v.field_rank} of ${v.field_ranked_of} (1 = toughest)` : '–'}</dd>
+      <dt>Top-100 players</dt><dd>${v.top_players ?? '–'} of ${v.regulars ?? '–'} regulars</dd>
       <dt>Last played</dt><dd>${esc(v.last_played ?? '–')}</dd>
+      ${has ? `<dt>Based on</dt><dd>${v.sim_seasons_average} recent season${v.sim_seasons_average === 1 ? ' (limited data)' : 's'}</dd>` : ''}
     </dl>
     <a href="${esc(v.url)}" target="_blank" rel="noopener">League table on Redtooth ↗</a>
   </div>`;
 }
 
-function visible(v) {
-  return (state.night === 'All' || v.game_night === state.night) && (!state.activeOnly || v.recently_active);
-}
+const visible = v => (state.night === 'All' || v.game_night === state.night) && (!state.activeOnly || v.recently_active);
 
 function render() {
   for (const b of filters.querySelectorAll('button'))
     b.setAttribute('aria-pressed', b.dataset.a ? state.activeOnly : b.dataset.n === state.night);
-  const shown = DATA.filter(visible).sort((a, b) => (b.ease_score ?? -1) - (a.ease_score ?? -1));
-  document.getElementById('count').textContent =
-    `${shown.length} venue${shown.length === 1 ? '' : 's'}, easiest first`;
+  for (const b of levels.querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.l === state.level);
+  const shown = DATA.filter(visible).sort((a, b) => (P(b) ?? -1) - (P(a) ?? -1));
+  document.getElementById('count').textContent = `${shown.length} venue${shown.length === 1 ? '' : 's'}, best chance first`;
   document.getElementById('list').innerHTML = shown.map(v => `
     <li class="row${v.recently_active ? '' : ' inactive'}${state.selected === v.venue_id ? ' on' : ''}" tabindex="0" id="v-${v.venue_id}" data-id="${v.venue_id}">
       ${badge(v)}
       <div><div class="nm">${esc(v.name)}</div><div class="sub">${esc(v.town)} · ${esc(v.game_night)}</div></div>
-      <div class="fld"><b>${fmt(v.field,0)}</b>per night</div>
+      <div class="fld"><b>${fmt(v.field, 0)}</b>per night</div>
     </li>`).join('');
   if (map) for (const v of DATA) {
     const m = markers[v.venue_id];
+    m.setStyle({ fillColor: colour(v) || noneCol(), radius: P(v) != null ? 9 : 6 });
+    if (m.isPopupOpen()) m.setPopupContent(popup(v));
     if (visible(v)) { if (!map.hasLayer(m)) m.addTo(map); } else if (map.hasLayer(m)) m.remove();
   }
 }

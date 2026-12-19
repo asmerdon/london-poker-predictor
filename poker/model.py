@@ -234,14 +234,63 @@ def run():
     people = link_people(st, venues)
     players, opp = player_skill(st, vs, people)
     vs = vs.merge(opp, on=["venue_id", "year_id", "season"], how="left")
-    scores = score_venues(venues, vs)
-
+    scores = score_venues(venues, vs).rename(columns={"ease_score": "v1_ease_score"})
     vs.to_csv(config.PROCESSED / "venue_seasons.csv", index=False)
-    players.to_csv(config.PROCESSED / "players.csv")
-    scores.to_csv(config.PROCESSED / "venue_scores.csv", index=False)
 
-    multi = (players["venues"] > 1).sum()
-    print(f"{len(vs)} venue-seasons, {len(players)} players ({multi} at 2+ venues)")
-    print(f"{scores['rated'].sum()} venues rated -> {config.PROCESSED / 'venue_scores.csv'}")
-    cols = ["name", "town", "game_night", "ease_score", "field", "opposition", "qual_gap", "nights_total"]
-    print(scores[scores["rated"]][cols].round(1).to_string(index=False))
+    results_path = config.PROCESSED / "results.csv"
+    if results_path.exists():
+        scores, players = run_v2(st, venues, vs, people, scores, pd.read_csv(results_path))
+    else:
+        print("No results.csv (run `python -m poker results`): using the v1 score only.")
+        scores["ease_score"] = scores["v1_ease_score"]
+
+    players.to_csv(config.PROCESSED / "players.csv")
+    scores.sort_values("ease_score", ascending=False).to_csv(config.PROCESSED / "venue_scores.csv", index=False)
+    print(f"{len(vs)} venue-seasons; {scores['rated'].sum()} venues rated -> {config.PROCESSED / 'venue_scores.csv'}")
+    cols = [c for c in ["name", "town", "game_night", "ease_score", "p_win_night_average", "field",
+                        "field_rating", "top_players", "v1_ease_score"] if c in scores]
+    print(scores[scores["rated"]].sort_values("ease_score", ascending=False)[cols].round(2).to_string(index=False))
+
+
+def run_v2(st, venues, vs, people, scores, results):
+    """Ratings from night-by-night results + simulated chance of qualifying."""
+    import json
+
+    from . import ratings as rt
+    from . import simulate as sm
+
+    nights = rt.build_nights(results, people)
+
+    # Honest check: fit on everything before the last ~year, predict that year.
+    cutoff = nights["t"].max() - 1
+    past, future = nights[nights["t"] < cutoff], nights[nights["t"] >= cutoff]
+    tuning = {sd: rt.evaluate(future, rt.fit(past, prior_sd=sd)) for sd in rt.PRIOR_SD_GRID}
+    best_sd = max(tuning, key=lambda sd: tuning[sd]["loglik_per_pick_model"])
+    report = {"prior_sd": best_sd, "holdout": tuning[best_sd],
+              "prior_sd_tuning": {str(sd): v["loglik_per_pick_model"] for sd, v in tuning.items()}}
+
+    r = rt.fit(nights, prior_sd=best_sd)
+    sim, levels = sm.simulate_venues(nights, r, vs)
+    fs = sm.field_strength(nights, r)
+    report |= {"levels": levels, "people_rated": int(len(r)), "nights": int(nights["night"].nunique()),
+               "player_nights": int(len(nights))}
+    (config.PROCESSED / "model_report.json").write_text(json.dumps(report, indent=2))
+    print(json.dumps(report, indent=2))
+
+    # One row per person: name, rating, rank among people with enough games.
+    names = st.assign(person=st["player_id"].map(people)).groupby("person")["player_name"].last()
+    played = nights.groupby("person").agg(nights=("night", "size"), venues=("venue_id", "nunique"),
+                                          last_t=("t", "max"))
+    players = pd.DataFrame({"name": names.reindex(r.index), "rating": r}).join(played)
+    players["head_to_head_vs_average"] = 1 / (1 + np.exp(-(players["rating"] - levels["average"])))
+    ranked = players["nights"] >= 30
+    players.loc[ranked, "london_rank"] = players.loc[ranked, "rating"].rank(ascending=False, method="min")
+    players = players.sort_values("rating", ascending=False)
+
+    scores = scores.merge(sim, on="venue_id", how="left").merge(fs, on="venue_id", how="left")
+    scores["rated"] = scores["p_qualify_average"].notna()
+    scores["ease_score"] = 100 * scores["p_qualify_average"]
+    ok = scores["field_rating"].notna()
+    scores.loc[ok, "field_rank"] = scores.loc[ok, "field_rating"].rank(ascending=False, method="min")
+    scores["field_ranked_of"] = int(ok.sum())
+    return scores, players

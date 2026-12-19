@@ -15,23 +15,29 @@ import pandas as pd
 from . import config
 
 HERE = Path(__file__).resolve().parent
-FIELDS = ["venue_id", "name", "address", "town", "postcode", "lat", "lng", "game_night", "url",
-          "rated", "recently_active", "ease_score", "field", "opposition", "qual_gap",
-          "qualify_score", "qualify_pos", "seasons", "nights_total", "last_played"]
+BASE_FIELDS = ["venue_id", "name", "address", "town", "postcode", "lat", "lng", "game_night", "url",
+               "rated", "recently_active", "ease_score", "v1_ease_score", "field", "seasons",
+               "nights_total", "last_played", "field_rating", "field_rank", "field_ranked_of",
+               "top_players", "regulars", "regular_attendance", "sim_seasons_average"]
+SIM_PREFIXES = ("p_qualify_", "p_win_night_", "p_top3_night_", "points_per_night_")
+INT_FIELDS = {"seasons", "field_rank", "field_ranked_of", "top_players", "regulars", "sim_seasons_average"}
 
 
 def build(out: Path = config.DOCS / "index.html") -> Path:
     df = pd.read_csv(config.PROCESSED / "venue_scores.csv")
-    df = df[FIELDS].replace({np.nan: None})
+    cols = [c for c in BASE_FIELDS if c in df] + [c for c in df if c.startswith(SIM_PREFIXES)]
+    df = df[cols].astype(object).where(df[cols].notna(), None)
     records = []
     for r in df.to_dict(orient="records"):
-        for k in ("ease_score", "field", "opposition", "qual_gap", "qualify_score", "nights_total"):
-            if r[k] is not None:
-                r[k] = round(float(r[k]), 2)
-        for k in ("seasons", "qualify_pos"):
-            if r[k] is not None:
-                r[k] = int(r[k])
-        r["rated"], r["recently_active"] = bool(r["rated"]), bool(r["recently_active"])
+        for k, v in r.items():
+            if v is None or isinstance(v, str):
+                continue
+            if k in ("rated", "recently_active"):
+                r[k] = bool(v)
+            elif k in INT_FIELDS or k == "venue_id":
+                r[k] = int(v)
+            elif isinstance(v, (float, np.floating)):
+                r[k] = round(float(v), 4 if k.startswith("p_") else 2)
         records.append(r)
 
     years = f"{config.year_label(config.YEAR_IDS[0])[:4]}–{config.year_label(config.YEAR_IDS[-1])[-4:]}"
@@ -44,6 +50,13 @@ def build(out: Path = config.DOCS / "index.html") -> Path:
         meta["n_tables"] = f"{len(st.drop_duplicates()):,}"
     if pl_path.exists():
         meta["n_linked"] = f"{(pd.read_csv(pl_path, usecols=['venues'])['venues'] > 1).sum():,}"
+    report_path = config.PROCESSED / "model_report.json"
+    if report_path.exists():
+        rep = json.loads(report_path.read_text())
+        h = rep.get("holdout", {})
+        meta |= {"people_rated": f"{rep['people_rated']:,}", "nights": f"{rep['nights']:,}",
+                 "player_nights": f"{rep['player_nights']:,}", "holdout_nights": f"{h.get('nights', 0):,}",
+                 "fav_win": f"{h.get('favourite_win_rate', 0):.0%}", "chance_win": f"{h.get('chance_win_rate', 0):.0%}"}
 
     page = (HERE / "map_template.html").read_text(encoding="utf-8")
     page = page.replace("/*__LEAFLET_CSS__*/", (HERE / "static" / "leaflet.css").read_text(encoding="utf-8"))

@@ -2,24 +2,26 @@
 
 Which Redtooth pub poker league in London is the easiest to do well in?
 
-This scrapes five years of league tables for every Redtooth venue in Greater
-London, scores each venue on how hard it is, and draws the result on an
+This scrapes five years of league tables and night-by-night results for every
+Redtooth venue in Greater London, rates every player, and simulates your chance
+of qualifying at each pub if you played there every week. The result is an
 interactive map: green pubs are easier, red pubs are harder.
 
 ## Quick start
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m poker all        # venues -> scrape -> model -> map
-open docs/index.html                 # or serve /docs with GitHub Pages
+.venv/bin/python -m poker all        # venues -> scrape -> results -> model -> map
+cd docs && python3 -m http.server    # then open http://localhost:8000
 ```
 
 Tests: `.venv/bin/python -m unittest discover -s tests -t .`
 
 Steps can be run on their own: `venues`, `scrape` (`--limit 3` for a quick
-test), `model`, `map`. Every HTTP response is cached in `data/raw/`, so
-re-running is free; delete a cached file to refresh it. A full scrape is
-~1,500 requests at 3 requests/second (~9 minutes).
+test), `results`, `model`, `map`. Every HTTP response is cached in `data/raw/`,
+so re-running is free; delete a cached file to refresh it. At 3 requests a
+second, `scrape` (~1,500 requests) takes ~9 minutes and `results` (~20,000
+requests) about 2 hours.
 
 ## Where the data comes from
 
@@ -30,7 +32,7 @@ can be requested directly, so no browser automation is needed:
 |---|---|---|
 | `POST /venues/find_ajax/` | `lat`, `lng` | JSON: every venue within ~15 miles, with id, name, address, postcode, coordinates and game night |
 | `POST /league/GetVenueLeagueTable` | `venueid`, `yearid`, `season` | HTML table: position, player, games, score. Each row carries the player's numeric id (unique per venue, not per person). A solid red border marks the qualifying cut-off, a dashed one a second cut-off |
-| `POST /league/GetPlayerGraphData` | `punterid`, `yearid`, `season` | Points per week for one player (`1,80\|\|2,70\|\|…`). Not used yet: ~30x more requests |
+| `POST /league/GetPlayerGraphData` | `punterid`, `yearid`, `season` | Points per week for one player (`1,80\|\|2,70\|\|…`, 0 = didn't play). Ids are per venue, so this is that venue's data; all players together rebuild each night's finishing order |
 
 Venue discovery queries a grid of points over London, de-duplicates, and keeps
 venues whose postcode is in the London region (via postcodes.io).
@@ -50,28 +52,46 @@ Because points don't depend on field size, a season table's total points and
 total games are enough to solve for the number of nights and the average
 players per night (`model.estimate_nights`; exact on the checked season).
 
-## The model (first pass)
+## The model (version 2)
 
-See `poker/model.py`. For each venue, recent seasons weighted most (2-year
-half-life):
+**1. Player ratings** (`poker/ratings.py`). Each night's top 8 finishing order
+(from the points) is fitted with a Plackett-Luce model: finishers are picked one
+at a time from those still in, with probability proportional to
+`exp(rating)`. Everyone below 8th scored 10 and counts as unordered. Fitted by
+maximum likelihood over every night at every venue, with:
+- a Gaussian prior pulling players with few games toward average, its strength
+  picked by how well it predicts a held-out final year;
+- recency weights (a night two years old counts half);
+- one rating per person: Redtooth ids are **per venue**, so ids are linked by
+  exact normalised name between venues within 10 miles of each other
+  (`model.LINK_MAX_MILES`). Players who play at several pubs put all venues on
+  one scale.
 
-- **field**: average players per night. Fewer opponents, more wins.
-- **opposition**: cross-venue strength of the players you'd face. A
-  player's per-game "excess" is their points per game minus the venue average.
-  Redtooth player ids are **per venue** (the same person gets a new id at each
-  pub), so people are linked across venues by exact normalised name, only
-  between venues within 10 miles of each other (`LINK_MAX_MILES`) to avoid
-  merging different people who share a common name. People who play at several
-  pubs link the venues together; player skill and venue opposition are solved
-  together by alternating averages.
-- **repeat_qualifiers** (shown, not weighted yet): share of each season's top 3
-  who were also top 3 in one of the previous four seasons there.
-- **qual_gap**: points per night above an average entrant needed to reach
-  the qualifying line if you played every week.
+A rating gap of `d` means the stronger player finishes ahead head to head with
+probability `1 / (1 + exp(-d))`.
 
-The three are combined as a weighted z-score (`WEIGHTS`), shrunk toward average
-for venues with little data, and ranked to a 0-100 ease score. Venues need
-about one season of recent data to get a colour.
+**2. Simulation** (`poker/simulate.py`). For each venue, its last four seasons
+(6+ nights each) are replayed with the real attendance, plus "you" playing every
+night. Results are drawn from the same model (rating + Gumbel noise, sorted),
+points are totted up, and the table is settled; 2,000 runs per season, recent
+seasons weighted more. "You" is simulated at four levels: the 25th, 50th, 75th
+and 90th percentile of the ratings of the people you'd actually sit down with.
+
+Outputs per venue and level: chance of qualifying (top 3 at every London venue),
+chance of winning a given night, points per night, plus field strength (mean
+rating of recent opponents) and how many of London's top-100 players (30+
+nights) are regulars.
+
+**3. Validation.** Ratings fitted on everything before the final year predict
+that year's nights better than chance; numbers are in
+`data/processed/model_report.json` and on the map's "How the score works" panel.
+
+### Version 1 (kept for comparison)
+
+Built from season tables alone (`model.score_venues`): players per night (35%),
+regulars' strength from points per game (40%) and points needed above average to
+reach 3rd (25%), as a weighted z-score ranked to 0-100. Still output as
+`v1_ease_score`.
 
 ## Outputs
 
@@ -79,15 +99,17 @@ about one season of recent data to get a colour.
 |---|---|---|
 | `data/processed/venues.csv` | London venues, coordinates, game night, borough | yes |
 | `data/processed/venue_seasons.csv` | one row per venue-season: nights, field size, qualifying score… | yes |
-| `data/processed/venue_scores.csv` | model features and ease score per venue | yes |
+| `data/processed/venue_scores.csv` | simulated chances per level, field strength, v1 score | yes |
+| `data/processed/model_report.json` | hold-out validation, tuned prior, skill levels | yes |
 | `data/processed/standings.csv` | every player row of every table | no (players' names) |
-| `data/processed/players.csv` | cross-venue player ratings | no (players' names) |
+| `data/processed/results.csv` | every player's points on every night | no (players' ids) |
+| `data/processed/players.csv` | every person's rating and London rank | no (players' names) |
 | `docs/index.html` | the map | yes |
 
 ## Ideas for the next pass
 
-- Use the weekly endpoint for a sample of venues to get real per-night field
-  sizes and finishing positions, then fit a proper finishing-order model
-  (e.g. Plackett-Luce) instead of excess points per game.
-- Simulate "if I play every week here, what's my chance of qualifying?"
+- Let ratings drift over time (players improve) instead of only down-weighting
+  old nights.
+- Model attendance too: some venues' regulars turn up every week, which makes
+  qualifying harder than the field size suggests.
 - Add the dashed-line cut-off once its meaning is confirmed.
