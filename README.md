@@ -1,129 +1,121 @@
-# London poker predictor
+# Toothpick
 
-Which Redtooth pub poker league in London is the easiest to do well in?
+Where in London can you make money playing pub poker?
 
-This scrapes five years of league tables and night-by-night results for every
-Redtooth venue in Greater London, rates every player, and simulates your chance
-of qualifying at each pub if you played there every week. The result is an
-interactive map: green pubs are easier, red pubs are harder.
+Toothpick scrapes every Redtooth pub poker league in Greater London back to
+2017: league tables and night-by-night results. It rates every player and then
+simulates you playing at every pub, using the people who actually turn up
+there. The result is a web app with a map (green = best for you, red = worst),
+a page for every pub and every player, player rankings, and a settings page
+where every model and assumption can be changed.
+
+**Live:** https://asmerdon.github.io/london-poker-predictor/ (player names are
+encrypted: "Show names" asks for the password).
 
 ## Quick start
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m poker all        # venues -> scrape -> results -> model -> map
+.venv/bin/python -m poker all        # venues -> scrape -> results -> export
 cd docs && python3 -m http.server    # then open http://localhost:8000
-
-# Hosted with GitHub Pages from /docs on main:
-# https://asmerdon.github.io/london-poker-predictor/
 ```
 
-Tests: `.venv/bin/python -m unittest discover -s tests -t .`
+Tests: `.venv/bin/python -m unittest discover -s tests -t .` and
+`node tests/js/engine.test.js`. `node tests/js/real_eval.js` scores every rating
+model on the exported data.
 
 Steps can be run on their own: `venues`, `scrape` (`--limit 3` for a quick
-test), `results`, `model`, `map`. Every HTTP response is cached in `data/raw/`,
-so re-running is free; delete a cached file to refresh it. At 3 requests a
-second, `scrape` (~1,500 requests) takes ~9 minutes and `results` (~20,000
-requests) about 2 hours.
+test, `--years 19,20` for some years), `results`, `export`. Every HTTP response
+is cached in `data/raw/`, so re-running is free; delete a cached file to
+refresh it. At 3 requests a second a full scrape from nothing takes ~3 hours.
+
+## How it is built
+
+| Part | Where | What |
+|---|---|---|
+| Scraper | `poker/client.py`, `venues.py`, `tables.py` | Venues, league tables and weekly results from redtoothpoker.com |
+| Linking | `poker/model.py` | Redtooth ids are per pub; the same name at pubs within 10 miles = one person |
+| Batch ratings | `poker/ratings.py` | Plackett-Luce maximum likelihood (scipy), with a prior and recency weights; uncertainty from the Hessian |
+| Export | `poker/export.py`, `crypto.py` | `docs/data/*.json` (anonymous) and `docs/players.enc.js` (names, encrypted) |
+| Engine | `docs/engine.js` | In-browser rating models, evaluation, simulation, pub and player statistics |
+| App | `docs/index.html`, `app.js`, `pages.js`, `charts.js`, `style.css` | Map (MapLibre + OpenFreeMap tiles), pages, settings |
+
+The app does its modelling in the browser, so the settings page can switch
+models and change any parameter without re-running Python.
 
 ## Where the data comes from
 
-The site has no public API, but its pages call two JSON/HTML endpoints that
-can be requested directly, so no browser automation is needed:
+The site has no public API, but its pages call endpoints that can be requested
+directly:
 
 | Endpoint | Sends | Returns |
 |---|---|---|
-| `POST /venues/find_ajax/` | `lat`, `lng` | JSON: every venue within ~15 miles, with id, name, address, postcode, coordinates and game night |
-| `POST /league/GetVenueLeagueTable` | `venueid`, `yearid`, `season` | HTML table: position, player, games, score. Each row carries the player's numeric id (unique per venue, not per person). A solid red border marks the qualifying cut-off, a dashed one a second cut-off |
-| `POST /league/GetPlayerGraphData` | `punterid`, `yearid`, `season` | Points per week for one player (`1,80\|\|2,70\|\|…`, 0 = didn't play). Ids are per venue, so this is that venue's data; all players together rebuild each night's finishing order |
+| `POST /venues/find_ajax/` | `lat`, `lng` | JSON: every venue within ~15 miles: id, name, address, postcode, coordinates, game night |
+| `POST /league/GetVenueLeagueTable` | `venueid`, `yearid`, `season` | HTML table: position, player, games, score; each row carries the player's id (unique per venue) |
+| `POST /league/GetPlayerGraphData` | `punterid`, `yearid`, `season` | Points per week for one player (`1,80\|\|2,70\|\|…`, 0 = didn't play). All players together rebuild each night |
 
-Venue discovery queries a grid of points over London, de-duplicates, and keeps
-venues whose postcode is in the London region (via postcodes.io).
+Redtooth `yearid` N is labelled `(2006+N)-(2007+N)`; each year has four seasons
+of ~13 weekly games. The default is ids 11-20 (2017-18 onwards).
 
-Redtooth "years" are numbered: `yearid` N is labelled `(2006+N)-(2007+N)`;
-each has four seasons of ~13 weekly games. The default is ids 16-20.
-
-## Points system
-
-Checked by rebuilding one season night by night from the weekly endpoint:
+## Points and places
 
 | Finish | 1st | 2nd | 3rd | 4th | 5th | 6th | 7th | 8th | 9th+ |
 |---|---|---|---|---|---|---|---|---|---|
 | Points | 100 | 80 | 70 | 60 | 50 | 40 | 30 | 20 | 10 |
 
-Because points don't depend on field size, a season table's total points and
-total games are enough to solve for the number of nights and the average
-players per night (`model.estimate_nights`; exact on the checked season).
+The top 8 are ordered; everyone else is tied on 10. Where one finishing place is
+needed (share of the field beaten, the simple models), a 10-pointer is placed at
+the median of 9th..last, so a 10 in a field of 30 is a worse result than in a
+field of 12. The rating models treat 10-pointers as "beaten by the top 8, order
+unknown".
 
-## The model (version 2)
+## Rating models
 
-**1. Player ratings** (`poker/ratings.py`). Each night's top 8 finishing order
-(from the points) is fitted with a Plackett-Luce model: finishers are picked one
-at a time from those still in, with probability proportional to
-`exp(rating)`. Everyone below 8th scored 10 and counts as unordered. Fitted by
-maximum likelihood over every night at every venue, with:
-- a Gaussian prior pulling players with few games toward average, its strength
-  picked by how well it predicts a held-out final year;
-- recency weights (a night two years old counts half);
-- one rating per person: Redtooth ids are **per venue**, so ids are linked by
-  exact normalised name between venues within 10 miles of each other
-  (`model.LINK_MAX_MILES`). Players who play at several pubs put all venues on
-  one scale.
+All in `docs/engine.js` except the batch fits. Each model is scored on the last
+12 months of results it was not fitted on, and rescaled so its ratings best
+predict them. That puts every model on one Plackett-Luce/Elo scale, so they can
+be compared, blended and simulated.
 
-A rating gap of `d` means the stronger player finishes ahead head to head with
-probability `1 / (1 + exp(-d))`. The map shows ratings on an Elo scale
-(`1500 + d * 400 / ln 10`, with 1500 = a typical opponent), which gives exactly
-the same head-to-head odds as chess Elo.
+| Model | Notes |
+|---|---|
+| Plackett-Luce batch (1y, 2y, no decay) | Default. Fitted in Python; prior strength tuned on the held-out year |
+| OpenSkill Plackett-Luce | Weng-Lin Bayesian update after each night; matches the `openskill` package |
+| OpenSkill Bradley-Terry | All pairs; matches the `openskill` package |
+| OpenSkill Thurstone-Mosteller | TrueSkill-like; pair updates averaged (the summed form diverges in big fields) |
+| Multiplayer Elo | Pairwise, K/(n-1); borrows batch PL uncertainty |
+| Share of field beaten, average points | Simple baselines that ignore who the opponents were |
+| Blend | Weighted average of any of the above |
 
-Player names never go into git in readable form. `python -m poker map` encrypts
-the rankings into `docs/players.enc.js` with the password in
-`.secrets/players_password` (gitignored; or set `$PLAYERS_PASSWORD`). The map
-asks for the password in its "Player rankings" panel and decrypts in the browser
-(WebCrypto). Without a password set, no player file is written and the map works
-without names. To change the password, edit that file and re-run `map`.
+Defaults for OpenSkill (beta) and Elo (K) were tuned on the held-out year:
+poker has far more luck than the libraries' defaults assume.
 
-**2. Simulation** (`poker/simulate.py`). For each venue, its last four seasons
-(6+ nights each) are replayed with the real attendance, plus "you" playing every
-night. Results are drawn from the same model (rating + Gumbel noise, sorted),
-points are totted up, and the table is settled; 2,000 runs per season, recent
-seasons weighted more. "You" is simulated at four levels: the 25th, 50th, 75th
-and 90th percentile of the ratings of the people you'd actually sit down with.
+## Simulation and money
 
-Outputs per venue and level: chance of qualifying (top 3 at every London venue),
-chance of winning a given night, points per night, plus field strength (mean
-rating of recent opponents) and how many of London's top-100 players (30+
-nights) are regulars.
+For each pub, the last 4 seasons (6+ nights each) are replayed with the real
+attendance plus "you". Each draw samples every player's rating from its
+uncertainty; each night's order is Plackett-Luce (rating + Gumbel noise); the
+league table is totted up for the chance of qualifying. Expected £ a night =
+your share of the prizes minus the buy-in, using each pub's buy-in, payouts,
+house cut and added money (set on the pub page, saved in the browser,
+exportable; `docs/data/pub_settings.json` in the repo sets defaults for
+everyone).
 
-**3. Validation.** Ratings fitted on everything before the final year predict
-that year's nights better than chance; numbers are in
-`data/processed/model_report.json` and on the map's "How the score works" panel.
+## Privacy
 
-### Version 1 (kept for comparison)
+Player names never go into git readable. `export` writes them to
+`docs/players.enc.js`, encrypted (AES-256-GCM, key from the password with
+PBKDF2-SHA256, 310k iterations) with the password in
+`.secrets/players_password` (gitignored) or `$PLAYERS_PASSWORD`. The app
+decrypts in the browser. Everything else in `docs/data/` uses anonymous player
+numbers.
 
-Built from season tables alone (`model.score_venues`): players per night (35%),
-regulars' strength from points per game (40%) and points needed above average to
-reach 3rd (25%), as a weighted z-score ranked to 0-100. Still output as
-`v1_ease_score`.
+| File | In git? |
+|---|---|
+| `data/processed/venues.csv` | yes |
+| `data/processed/standings.csv`, `results.csv` | no (names and ids) |
+| `docs/data/games.json`, `batch.json`, `venues.json`, `meta.json` | yes (anonymous) |
+| `docs/players.enc.js` | yes (ciphertext only) |
+| `.secrets/players_password` | no |
 
-## Outputs
-
-| File | Contents | In git? |
-|---|---|---|
-| `data/processed/venues.csv` | London venues, coordinates, game night, borough | yes |
-| `data/processed/venue_seasons.csv` | one row per venue-season: nights, field size, qualifying score… | yes |
-| `data/processed/venue_scores.csv` | simulated chances per level, field strength, v1 score | yes |
-| `data/processed/model_report.json` | hold-out validation, tuned prior, skill levels | yes |
-| `data/processed/standings.csv` | every player row of every table | no (players' names) |
-| `data/processed/results.csv` | every player's points on every night | no (players' ids) |
-| `data/processed/players.csv` | every person's rating and London rank | no (players' names) |
-| `docs/index.html` | the map (venue data and anonymous player ids only) | yes |
-| `docs/players.enc.js` | player rankings with names, **encrypted** (AES-GCM, key from a password via PBKDF2) | yes (ciphertext only) |
-| `.secrets/players_password` | the password used to encrypt it | no |
-
-## Ideas for the next pass
-
-- Let ratings drift over time (players improve) instead of only down-weighting
-  old nights.
-- Model attendance too: some venues' regulars turn up every week, which makes
-  qualifying harder than the field size suggests.
-- Add the dashed-line cut-off once its meaning is confirmed.
+Third-party code: MapLibre GL JS 5.24 (BSD-3, `docs/vendor/`). Map tiles:
+OpenFreeMap, falling back to OpenStreetMap.

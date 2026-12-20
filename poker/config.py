@@ -18,8 +18,8 @@ WORKERS = 3
 WEEKS_WORKERS = 8
 
 # Redtooth "year" ids: yearid N is labelled "(2006+N) - (2007+N)" on the site.
-# A year has 4 seasons of ~13 weekly games. 16..20 = the last 5 years.
-YEAR_IDS = list(range(16, 21))
+# A year has 4 seasons of ~13 weekly games. 11..20 = 2017-18 to 2026-27.
+YEAR_IDS = list(range(11, 21))
 SEASONS = [1, 2, 3, 4]
 
 

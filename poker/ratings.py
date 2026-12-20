@@ -66,13 +66,20 @@ def _stages(nights: pd.DataFrame, person_index: dict, night_weight: pd.Series):
     return (np.array(chosen), np.array(weight), np.array(pair_stage), np.array(pair_player))
 
 
-def fit(nights: pd.DataFrame, now: float | None = None, prior_sd: float = PRIOR_SD) -> pd.Series:
-    """Fit ratings; returns a Series indexed by person id."""
+def fit(nights: pd.DataFrame, now: float | None = None, prior_sd: float = PRIOR_SD,
+        half_life: float | None = HALF_LIFE_YEARS, with_sd: bool = False):
+    """Fit ratings; returns a Series indexed by person id.
+
+    half_life=None weights every night equally. with_sd=True also returns the
+    posterior standard deviation of each rating (Laplace approximation: one
+    over the square root of the diagonal of the Hessian at the optimum).
+    """
     persons = np.sort(nights["person"].unique())
     person_index = {p: i for i, p in enumerate(persons)}
     now = nights["t"].max() if now is None else now
     t_night = nights.groupby("night")["t"].first()
-    night_weight = 0.5 ** ((now - t_night) / HALF_LIFE_YEARS)
+    night_weight = (0.5 ** ((now - t_night) / half_life) if half_life
+                    else pd.Series(1.0, index=t_night.index))
 
     chosen, w, ps, pp = _stages(nights, person_index, night_weight)
     S, N = len(chosen), len(persons)
@@ -88,7 +95,14 @@ def fit(nights: pd.DataFrame, now: float | None = None, prior_sd: float = PRIOR_
         return -ll, -grad
 
     res = minimize(objective, np.zeros(N), jac=True, method="L-BFGS-B", options={"maxiter": 500})
-    return pd.Series(res.x, index=persons, name="rating")
+    rating = pd.Series(res.x, index=persons, name="rating")
+    if not with_sd:
+        return rating
+    e = np.exp(res.x[pp])
+    denom = np.bincount(ps, weights=e, minlength=S)
+    p = e / denom[ps]
+    hess = np.bincount(pp, weights=w[ps] * p * (1 - p), minlength=N) + 1 / prior_sd ** 2
+    return rating, pd.Series(1 / np.sqrt(hess), index=persons, name="sd")
 
 
 def evaluate(nights: pd.DataFrame, ratings: pd.Series) -> dict:

@@ -4,7 +4,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from poker import config, ratings, simulate
+from poker import config, crypto, ratings
 
 PTS = config.POINTS_BY_POSITION + [config.PARTICIPATION_POINTS] * 50
 
@@ -40,19 +40,26 @@ class Ratings(unittest.TestCase):
         self.assertGreater(ev["loglik_per_pick_model"], ev["loglik_per_pick_null"])
 
 
-class Simulation(unittest.TestCase):
-    def test_better_player_qualifies_more_and_small_fields_are_easier(self):
-        rng = np.random.default_rng(0)
-        def season(field):
-            return pd.DataFrame([dict(week=w, person=p) for w in range(1, 14) for p in range(field)])
-        r = pd.Series(0.0, index=range(30))
-        small = simulate.simulate_season(season(4), r, 0.0, 3, rng, sims=2000)
-        big = simulate.simulate_season(season(25), r, 0.0, 3, rng, sims=2000)
-        strong = simulate.simulate_season(season(25), r, 1.0, 3, rng, sims=2000)
-        self.assertGreater(small["p_qualify"], big["p_qualify"])
-        self.assertGreater(strong["p_qualify"], big["p_qualify"])
-        # 5 equal players each night, you included: win chance ~ 1/5
-        self.assertAlmostEqual(small["p_win_night"], 0.2, delta=0.03)
+class Uncertainty(unittest.TestCase):
+    def test_sd_shrinks_with_more_nights(self):
+        skill = {i: 0.0 for i in range(1, 11)}
+        few = ratings.fit(synthetic_nights(skill, nights=20), with_sd=True)[1]
+        many = ratings.fit(synthetic_nights(skill, nights=300), with_sd=True)[1]
+        self.assertTrue((many < few).all())
+        self.assertTrue((few < ratings.PRIOR_SD).all())
+
+    def test_no_decay_option(self):
+        n = synthetic_nights({1: 1.0, 2: 0.0, 3: -1.0}, nights=50)
+        r = ratings.fit(n, half_life=None)
+        self.assertGreater(r[1], r[3])
+
+
+class Crypto(unittest.TestCase):
+    def test_round_trip(self):
+        blob = crypto.encrypt(b'{"names":["A"]}', "pw")
+        self.assertEqual(crypto.decrypt(blob, "pw"), b'{"names":["A"]}')
+        with self.assertRaises(Exception):
+            crypto.decrypt(blob, "wrong")
 
 
 if __name__ == "__main__":
