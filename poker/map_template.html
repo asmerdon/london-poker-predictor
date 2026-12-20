@@ -176,6 +176,13 @@ footer a{color:inherit}
     <h2 id="pl-title">Player rankings</h2>
     <p class="ver" id="plintro">Elo-style ratings from every night's finishing order.</p>
     <p style="font-size:14px">1500 is a typical opponent. A 100-point gap means the higher-rated player finishes ahead about 64% of the time; 200 points, about 76%. Night-to-night luck is large in pub poker, so ratings sit close together. Ranked players have 30+ nights since 2022; one rating per person across all venues.</p>
+    <form id="pllock" class="ptools" hidden>
+      <input type="password" id="plpw" placeholder="Password" aria-label="Password for player names" autocomplete="current-password" style="font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:22px;border:1px solid var(--line);background:var(--chip);color:var(--ink);flex:1 1 200px">
+      <button type="submit" class="pmore" style="margin-top:0">Unlock</button>
+      <label><input type="checkbox" id="plremember" checked> Remember on this device</label>
+      <p id="plerr" class="pempty" style="flex-basis:100%;margin:0" hidden></p>
+    </form>
+    <div id="plbody">
     <div class="ptools">
       <input type="search" id="plq" placeholder="Search players or venues" aria-label="Search players or venues" autocomplete="off">
       <label><input type="checkbox" id="plact" checked> Played in the last year</label>
@@ -183,12 +190,13 @@ footer a{color:inherit}
     <div class="tbl"><table class="plist stack" id="pltable"><thead><tr><th>Rank</th><th>Player</th><th>Rating</th><th>Nights</th><th>Venues</th></tr></thead><tbody></tbody></table></div>
     <div id="plnote" class="pempty" hidden></div>
     <button type="button" class="pmore" id="plmore" hidden>Show more</button>
+    </div>
   </div>
 </dialog>
 
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 <script>const DATA = /*__DATA__*/[];const META = /*__META__*/{};</script>
-<script src="players.js"></script>
+<script src="players.enc.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 {
@@ -298,30 +306,59 @@ function popup(v) {
   </div>`;
 }
 
-// ---- Player rankings (names live in players.js, which is kept out of git) ----
-const PL = window.PLAYERS;
-const people = PL ? PL.rows.map(r => Object.fromEntries(PL.fields.map((f, i) => [f, r[i]]))) : [];
-const byId = new Map(people.map(p => [p.id, p]));
+// ---- Player rankings ----
+// Names are shipped encrypted (players.enc.js, AES-GCM with a PBKDF2 key) and
+// decrypted here in the browser with the password; nothing readable is public.
+let people = [], byId = new Map(), ranked = [];
 const venueById = new Map(DATA.map(v => [v.venue_id, v]));
 const vname = id => { const v = venueById.get(id); return v ? v.name + (DATA.filter(x => x.name === v.name).length > 1 ? ' (' + v.town + ')' : '') : null; };
+const PW_KEY = 'poker-players-pw';
+const store = { get() { try { return localStorage.getItem(PW_KEY); } catch { return null; } },
+                set(v) { try { localStorage.setItem(PW_KEY, v); } catch {} },
+                clear() { try { localStorage.removeItem(PW_KEY); } catch {} } };
+
+function loadPlayers(PL) {
+  people = PL.rows.map(r => Object.fromEntries(PL.fields.map((f, i) => [f, r[i]])));
+  byId = new Map(people.map(p => [p.id, p]));
+  ranked = people.filter(p => p.rank != null).sort((a, b) => a.rank - b.rank);
+}
+
+async function decrypt(blob, password) {
+  const b = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: b(blob.salt), iterations: blob.iter },
+    base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b(blob.iv) }, key, b(blob.ct));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+
+async function unlock(password) {
+  if (!window.PLAYERS_ENC || !window.crypto?.subtle) return false;
+  try { loadPlayers(await decrypt(window.PLAYERS_ENC, password)); return true; } catch { return false; }
+}
 
 function topRegs(v) {
   if (!v.top_regulars) return '';
-  const ids = String(v.top_regulars).split(';').map(Number);
-  const names = ids.map(id => byId.get(id)).filter(Boolean);
-  if (!names.length) return '';
+  const names = String(v.top_regulars).split(';').map(Number).map(id => byId.get(id)).filter(Boolean);
+  if (!names.length) return window.PLAYERS_ENC ? `<dt>Strongest regulars</dt><dd style="font-weight:400;color:var(--mute)">Unlock Player rankings to see</dd>` : '';
   return `<dt>Strongest regulars</dt><dd>${names.map(p => `${esc(p.name)} (${p.elo})`).join('<br>')}</dd>`;
 }
 
 const pl = document.getElementById('pl'), plq = document.getElementById('plq'), plact = document.getElementById('plact');
 const plbody = document.querySelector('#pltable tbody'), plmore = document.getElementById('plmore'), plnote = document.getElementById('plnote');
+const pllock = document.getElementById('pllock'), plwrap = document.getElementById('plbody'), plerr = document.getElementById('plerr');
 let plLimit = 100;
-const ranked = people.filter(p => p.rank != null).sort((a, b) => a.rank - b.rank);
-document.getElementById('plintro').textContent = PL
-  ? `${ranked.length.toLocaleString()} ranked players, from ${META.player_nights ?? 'every'} player-nights.`
-  : 'Player names aren\u2019t included in this copy of the map.';
 
 function renderPlayers() {
+  const locked = !ranked.length;
+  const intro = document.getElementById('plintro');
+  if (locked && !window.PLAYERS_ENC) {
+    intro.textContent = 'Player names aren\u2019t included in this copy of the map.';
+    pllock.hidden = true; plwrap.hidden = true; return;
+  }
+  pllock.hidden = !locked; plwrap.hidden = locked;
+  if (locked) { intro.textContent = 'Player names are password protected. Enter the password to see the rankings.'; return; }
+  intro.textContent = `${ranked.length.toLocaleString()} ranked players, from ${META.player_nights ?? 'every'} player-nights.`;
   const q = plq.value.trim().toLowerCase();
   const rows = ranked.filter(p => (!plact.checked || p.active) &&
     (!q || p.name.toLowerCase().includes(q) || p.venues.some(id => (vname(id) || '').toLowerCase().includes(q))));
@@ -331,9 +368,23 @@ function renderPlayers() {
   plmore.hidden = rows.length <= plLimit;
   plmore.textContent = `Show more (${(rows.length - plLimit).toLocaleString()} left)`;
   plnote.hidden = rows.length > 0;
-  plnote.textContent = PL ? 'No players match.' : 'Run the pipeline locally (python -m poker all) to create docs/players.js with player names.';
+  plnote.textContent = 'No players match.';
 }
-document.getElementById('plbtn').addEventListener('click', () => { renderPlayers(); pl.showModal ? pl.showModal() : pl.setAttribute('open', ''); });
+pllock.addEventListener('submit', async e => {
+  e.preventDefault();
+  const pw = document.getElementById('plpw').value;
+  plerr.hidden = false; plerr.textContent = 'Unlocking…';
+  if (await unlock(pw)) {
+    if (document.getElementById('plremember').checked) store.set(pw);
+    plerr.hidden = true; renderPlayers(); render(); plq.focus();
+  } else {
+    plerr.textContent = window.crypto?.subtle ? 'That password didn\u2019t work.' : 'This browser can\u2019t decrypt here. Open the map over https or http://localhost.';
+  }
+});
+document.getElementById('plbtn').addEventListener('click', () => {
+  renderPlayers(); pl.showModal ? pl.showModal() : pl.setAttribute('open', '');
+  if (!ranked.length && window.PLAYERS_ENC) document.getElementById('plpw').focus();
+});
 document.getElementById('plclose').addEventListener('click', () => pl.close ? pl.close() : pl.removeAttribute('open'));
 pl.addEventListener('click', e => {
   if (e.target === pl) return pl.close();
@@ -343,6 +394,8 @@ pl.addEventListener('click', e => {
 plq.addEventListener('input', () => { plLimit = 100; renderPlayers(); });
 plact.addEventListener('change', () => { plLimit = 100; renderPlayers(); });
 plmore.addEventListener('click', () => { plLimit += 200; renderPlayers(); });
+// A remembered password unlocks silently, so popups show regulars' names straight away.
+{ const saved = store.get(); if (saved) unlock(saved).then(ok => { if (ok) render(); else store.clear(); }); }
 
 const visible = v => (state.night === 'All' || v.game_night === state.night) && (!state.activeOnly || v.recently_active);
 

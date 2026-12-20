@@ -5,8 +5,10 @@ embedded), so it can be opened locally or served by GitHub Pages from /docs.
 """
 from __future__ import annotations
 
+import base64
 import datetime as dt
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -68,19 +70,48 @@ def build(out: Path = config.DOCS / "index.html") -> Path:
     page = '<!doctype html>\n<html lang="en">\n<meta charset="utf-8">\n' + page
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(page, encoding="utf-8")
-    write_players(df, out.parent / "players.js")
+    write_players(df, out.parent / "players.enc.js")
     print(f"map with {len(records)} venues -> {out}")
     return out
 
 
-def write_players(venue_df: pd.DataFrame, out: Path) -> None:
-    """Player rankings with names, in a separate file that git ignores.
+PASSWORD_FILE = config.ROOT / ".secrets" / "players_password"
+KDF_ITERATIONS = 310_000
 
-    The committed map only carries anonymous player ids; it loads this file if
-    it is present (locally or in a private preview) to show names.
+
+def players_password() -> str | None:
+    """From $PLAYERS_PASSWORD, else .secrets/players_password (gitignored)."""
+    pw = os.environ.get("PLAYERS_PASSWORD") or (PASSWORD_FILE.read_text().strip() if PASSWORD_FILE.exists() else "")
+    return pw or None
+
+
+def encrypt(plaintext: bytes, password: str) -> dict:
+    """AES-256-GCM with a PBKDF2-SHA256 key: the same scheme the page's
+    WebCrypto code reverses, so the browser can decrypt with the password."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+
+    salt, iv = os.urandom(16), os.urandom(12)
+    key = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=KDF_ITERATIONS).derive(password.encode())
+    b64 = lambda b: base64.b64encode(b).decode()
+    return {"v": 1, "kdf": "PBKDF2-SHA256", "iter": KDF_ITERATIONS, "salt": b64(salt), "iv": b64(iv),
+            "ct": b64(AESGCM(key).encrypt(iv, plaintext, None))}
+
+
+def write_players(venue_df: pd.DataFrame, out: Path) -> None:
+    """Player rankings with names, encrypted with a password.
+
+    The public repo and site carry only ciphertext; the map asks for the
+    password and decrypts in the browser. Without a password set, no player
+    file is written and the map works without names.
     """
     path = config.PROCESSED / "players.csv"
+    password = players_password()
     if not path.exists() or "elo" not in pd.read_csv(path, nrows=1):
+        return
+    if not password:
+        print(f"No {PASSWORD_FILE.relative_to(config.ROOT)} or $PLAYERS_PASSWORD: skipping player rankings.")
         return
     p = pd.read_csv(path, index_col=0)
     needed = {int(x) for ids in venue_df.get("top_regulars", pd.Series(dtype=str)).dropna()
@@ -97,6 +128,6 @@ def write_players(venue_df: pd.DataFrame, out: Path) -> None:
             for pid, r in keep.iterrows()]
     payload = {"fields": ["id", "name", "elo", "nights", "venues", "active", "rank"],
                "min_nights": 30, "rows": rows}
-    out.write_text("window.PLAYERS = " + json.dumps(payload, ensure_ascii=False).replace("</", "<\\/") + ";\n",
-                   encoding="utf-8")
-    print(f"{len(rows)} players -> {out} (gitignored)")
+    blob = encrypt(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode(), password)
+    out.write_text("window.PLAYERS_ENC = " + json.dumps(blob) + ";\n", encoding="utf-8")
+    print(f"{len(rows)} players -> {out} (encrypted)")

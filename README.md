@@ -13,6 +13,9 @@ interactive map: green pubs are easier, red pubs are harder.
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m poker all        # venues -> scrape -> results -> model -> map
 cd docs && python3 -m http.server    # then open http://localhost:8000
+
+# Hosted with GitHub Pages from /docs on main:
+# https://asmerdon.github.io/london-poker-predictor/
 ```
 
 Tests: `.venv/bin/python -m unittest discover -s tests -t .`
@@ -72,9 +75,12 @@ probability `1 / (1 + exp(-d))`. The map shows ratings on an Elo scale
 (`1500 + d * 400 / ln 10`, with 1500 = a typical opponent), which gives exactly
 the same head-to-head odds as chess Elo.
 
-Player names never go into git: the "Player rankings" panel reads
-`docs/players.js`, which `python -m poker map` writes locally and `.gitignore`
-excludes. Without it the map still works and the panel says names aren't included.
+Player names never go into git in readable form. `python -m poker map` encrypts
+the rankings into `docs/players.enc.js` with the password in
+`.secrets/players_password` (gitignored; or set `$PLAYERS_PASSWORD`). The map
+asks for the password in its "Player rankings" panel and decrypts in the browser
+(WebCrypto). Without a password set, no player file is written and the map works
+without names. To change the password, edit that file and re-run `map`.
 
 **2. Simulation** (`poker/simulate.py`). For each venue, its last four seasons
 (6+ nights each) are replayed with the real attendance, plus "you" playing every
@@ -111,7 +117,8 @@ reach 3rd (25%), as a weighted z-score ranked to 0-100. Still output as
 | `data/processed/results.csv` | every player's points on every night | no (players' ids) |
 | `data/processed/players.csv` | every person's rating and London rank | no (players' names) |
 | `docs/index.html` | the map (venue data and anonymous player ids only) | yes |
-| `docs/players.js` | player rankings with names, loaded by the map if present | no (players' names) |
+| `docs/players.enc.js` | player rankings with names, **encrypted** (AES-GCM, key from a password via PBKDF2) | yes (ciphertext only) |
+| `.secrets/players_password` | the password used to encrypt it | no |
 
 ## Ideas for the next pass
 
