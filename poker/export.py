@@ -13,20 +13,22 @@ parts that are slow or need the raw data:
   meta.json     counts and dates.
   ../players.enc.js  player names, encrypted with a password (see crypto.py).
 
-Players are linked across venues by name (model.link_people) before they are
+Players are linked by cleaned name (model.link_people: same pub, or pubs within
+10 miles, never two ids that played the same night) before they are
 numbered, so one person has one number.
 """
 from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 
 import numpy as np
 import pandas as pd
 
 from . import config, crypto
 from . import ratings as rt
-from .model import link_people
+from .model import clean_name, link_people
 
 OUT = config.DOCS / "data"
 HOLDOUT_YEARS = 1.0
@@ -48,7 +50,7 @@ def build() -> None:
     st = pd.read_csv(config.PROCESSED / "standings.csv")
     venues = pd.read_csv(config.PROCESSED / "venues.csv")
     results = pd.read_csv(config.PROCESSED / "results.csv")
-    people = link_people(st, venues)
+    people = link_people(st, venues, results)
     nights = rt.build_nights(results, people)
     nights = nights[nights["venue_id"].isin(venues["venue_id"])]
 
@@ -101,11 +103,15 @@ def build() -> None:
            "t_max": round(float(nights["t"].max()), 4)}, "meta.json")
 
     # Names, encrypted. Index i = person number i in games.json.
-    names = (st.assign(person=st["player_id"].map(people))
+    # Most recent name, with admin markers (Z_, Xx, "(old)") removed.
+    names = (st.assign(person=st["player_id"].map(people), player_name=st["player_name"].map(clean_name))
+               .loc[lambda d: d["player_name"].str.strip() != ""]
                .sort_values(["year_id", "season"]).groupby("person")["player_name"].last())
     crypto.write_names([_tidy(names.get(p, "")) for p in persons], config.DOCS / "players.enc.js")
 
 
 def _tidy(name: str) -> str:
     name = " ".join(str(name).split())
+    if re.fullmatch(r"(?i)[zxy\s_.\-]*(n/?a)?", name):   # placeholder accounts: "Z Z", "Xxx", "Z N/A"
+        return "Unnamed player"
     return name.title() if name.isupper() or name.islower() else name

@@ -45,15 +45,58 @@ class Nights(unittest.TestCase):
 
 
 class Linking(unittest.TestCase):
-    def test_same_name_nearby_links_far_does_not(self):
+    VENUES = pd.DataFrame({"venue_id": [10, 20, 30], "lat": [51.50, 51.52, 51.80], "lng": [-0.10, -0.12, -0.40]})
+
+    def test_common_name_links_nearby_not_far(self):
+        # "Dana" and "Sample" each appear in 4+ full names, so the 10-mile cap applies.
+        others = ["Alex Sample", "Bo Sample", "Cy Sample", "Dana Alpha", "Dana Beta", "Dana Gamma"]
         st = pd.DataFrame({
-            "player_id": [1, 2, 3], "player_name": ["Dana Sample", "dana  sample", "Dana Sample"],
-            "venue_id": [10, 20, 30],
+            "player_id": [1, 2, 3] + list(range(4, 10)),
+            "player_name": ["Dana Sample", "dana  sample", "Dana Sample"] + others,
+            "venue_id": [10, 20, 30] + [10] * 6,
         })
-        venues = pd.DataFrame({"venue_id": [10, 20, 30], "lat": [51.50, 51.52, 52.50], "lng": [-0.10, -0.12, -1.90]})
-        people = model.link_people(st, venues)
+        people = model.link_people(st, self.VENUES)
         self.assertEqual(people[1], people[2])
         self.assertNotEqual(people[1], people[3])
+
+    def test_rare_name_links_at_any_distance(self):
+        st = pd.DataFrame({"player_id": [1, 2], "player_name": ["Quill Zephyrine", "Quill Zephyrine"],
+                           "venue_id": [10, 30]})
+        people = model.link_people(st, self.VENUES)
+        self.assertEqual(people[1], people[2])
+
+    def test_marked_duplicate_at_same_pub_links(self):
+        st = pd.DataFrame({"player_id": [1, 2, 3], "player_name": ["Z_Dana Sample", "Dana Sample", "Xx Robin Hood"],
+                           "venue_id": [10, 10, 10]})
+        people = model.link_people(st, self.VENUES)
+        self.assertEqual(people[1], people[2])
+        self.assertNotEqual(people[1], people[3])
+
+    def test_never_links_two_ids_from_the_same_night(self):
+        st = pd.DataFrame({"player_id": [1, 2], "player_name": ["Paul (A) Sample", "Paul (B) Sample"],
+                           "venue_id": [10, 10]})
+        results = pd.DataFrame({"player_id": [1, 2], "venue_id": [10, 10], "year_id": [19, 19],
+                                "season": [1, 1], "week": [3, 3]})
+        self.assertEqual(model.link_people(st, self.VENUES)[1], model.link_people(st, self.VENUES)[2])
+        people = model.link_people(st, self.VENUES, results)
+        self.assertNotEqual(people[1], people[2])
+
+
+class CleanName(unittest.TestCase):
+    def test_strips_admin_markers(self):
+        cases = {
+            "Z_Dana Sample": "Dana Sample", "Z Dana Sample": "Dana Sample", "ZZ Dana Sample": "Dana Sample",
+            "Zz_Dana Sample": "Dana Sample", "Xx Dana Sample": "Dana Sample", "Y Dana Sample": "Dana Sample",
+            "Z..Dana Sample": "Dana Sample", "_Dana Sample": "Dana Sample", "ZDana ZSample": "Dana Sample",
+            "Dana Sample (old)": "Dana Sample", "Dana Sample (Do Not Use)": "Dana Sample",
+            "XDana Sample": "Dana Sample",
+        }
+        for raw, want in cases.items():
+            self.assertEqual(" ".join(model.clean_name(raw).split()), want, raw)
+
+    def test_keeps_real_names(self):
+        for name in ["Zak Sample", "Zoe Sample", "Xavier Sample", "Yan Sample", "Dana Zhang"]:
+            self.assertEqual(" ".join(model.clean_name(name).split()), name)
 
 
 if __name__ == "__main__":
