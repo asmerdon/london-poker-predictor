@@ -74,6 +74,8 @@ h3 { font-size: 15px; margin-bottom: 8px; }
 .nav { display: flex; gap: 4px; flex: 1; overflow-x: auto; }
 .nav a { padding: 8px 12px; border-radius: 18px; color: var(--ink-2); white-space: nowrap; font-weight: 500; }
 .nav a:hover { background: var(--panel-2); text-decoration: none; }
+.nav .short { display: none; }
+#pubtable td:nth-child(2) { min-width: 170px; }
 .nav a.on { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
 .lockbtn { border: 1px solid var(--line); background: var(--panel); border-radius: 18px; padding: 6px 12px; cursor: pointer; white-space: nowrap; }
 .lockbtn:hover { background: var(--panel-2); }
@@ -208,7 +210,10 @@ table.t tr.sub td { background: var(--panel-2); }
   #map { order: 1; height: 46vh; }
   #side { order: 2; border-right: 0; overflow: visible; }
   .top { gap: 8px; padding: 0 10px; }
-  .brand span, .lockbtn span { display: none; }
-  .nav a { padding: 7px 9px; }
+  .brand span, .lockbtn span, .nav .long { display: none; }
+  .nav .short { display: inline; }
+  .nav a { padding: 7px 7px; font-size: 14px; }
+  .nav { gap: 0; }
+  .lockbtn { padding: 6px 9px; }
   .hero .v { font-size: 30px; }
 }

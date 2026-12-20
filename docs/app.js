@@ -142,6 +142,10 @@
       while (todo.length && performance.now() - t0 < 30) { A.sim(todo.shift()); done++; }
       bar.style.width = todo.length ? (100 * done / (done + todo.length)) + '%' : '0';
       if (current.view === 'map') renderMapData();
+      if (current.view === 'pubs') {
+        if (!todo.length) route();
+        else { const n = $('#pubsprog'); if (n) n.textContent = `Simulating… ${done} of ${done + todo.length} pubs`; }
+      }
       if (todo.length) setTimeout(step, 0);
     };
     step();
@@ -180,7 +184,7 @@
     const h = location.hash.replace(/^#\/?/, '');
     const [view, arg] = h.split('/');
     const v = view || 'map';
-    document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === v || (v === 'pub' && a.dataset.nav === 'map') || (v === 'player' && a.dataset.nav === 'players')));
+    document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === v || (v === 'pub' && a.dataset.nav === 'pubs') || (v === 'player' && a.dataset.nav === 'players')));
     Charts.hideTip();
     $('#loading').classList.add('hide');
     const mapMode = v === 'map';
@@ -273,9 +277,12 @@
     });
     const better = COLOUR_BY[S.colourBy].better;
     if (S.sort === 'near' && S.loc) out.sort((a, b) => a.dist - b.dist);
-    else out.sort((a, b) => (b.m ?? -Infinity) * better - (a.m ?? -Infinity) * better || (a.m == null) - (b.m == null));
+    else out.sort((a, b) => (a.m == null) - (b.m == null) || (b.m - a.m) * better || 0);
     return out;
   }
+  A.visibleVenues = visibleVenues;
+  A.colourScale = colourScale;
+  A.simsPending = () => A.sims.size < A.D.venues.length;
 
   function metricText(key, x) {
     if (x == null) return '–';
@@ -283,6 +290,7 @@
     if (key === 'field') return String(A.eloOf(x));
     return A.pct(x, key === 'pWin' ? 1 : 0);
   }
+  A.metricText = metricText;
 
   function renderMapData() {
     if (!A.D) return;

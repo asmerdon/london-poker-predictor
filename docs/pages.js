@@ -54,7 +54,7 @@
     if (info.website) links.push(`<a href="${esc(info.website)}" target="_blank" rel="noopener">Website ↗</a>`);
     const range = r ? `80% likely between ${A.money(r.evLo)} and ${A.money(r.evHi)}` : '';
     el.innerHTML = `
-      <div class="crumbs"><a href="#/">← Map</a></div>
+      <div class="crumbs"><a href="#/pubs">← Pubs</a> · <a href="#/">Map</a></div>
       <div class="head"><div><h2>${esc(v.name)}</h2>
         <div class="muted">${esc([v.address, v.town, v.postcode].filter(Boolean).join(', '))}${v.night ? ' · ' + esc(v.night) + ' nights' : ''}${st && !st.active ? ' · <b>no games in the last 6 months</b>' : ''}</div>
         <div class="links">${links.join('')}</div></div></div>
@@ -208,6 +208,86 @@
       <span class="small muted">${page * per + 1}–${Math.min(total, (page + 1) * per)} of ${total}</span>
       <button class="btn" data-page="${Math.min(pages - 1, page + 1)}" ${page >= pages - 1 ? 'disabled' : ''}>Older ›</button>`;
   }
+
+  // ----------------------------------------------------------------- pubs
+  let pubSort = null;   // {key, dir}; null = sort by the chosen score
+  const PUB_COLS = [
+    { key: 'name', label: 'Pub', val: x => x.v.name.toLowerCase(), dir: 1 },
+    { key: 'dist', label: 'Miles', val: x => x.dist, dir: 1, r: true, cond: () => !!S.loc },
+    { key: 'ev', label: '£ a night', val: x => x.r && x.r.ev, dir: -1, r: true },
+    { key: 'pWin', label: 'Win', val: x => x.r && x.r.pWin, dir: -1, r: true },
+    { key: 'pTop3', label: 'Top 3', val: x => x.r && x.r.pTop3, dir: -1, r: true },
+    { key: 'pFT', label: 'Top 8', val: x => x.r && x.r.pFT, dir: -1, r: true },
+    { key: 'pQualify', label: 'Qualify', val: x => x.r && x.r.pQualify, dir: -1, r: true },
+    { key: 'avgField', label: 'Players', val: x => x.st.avgField, dir: -1, r: true },
+    { key: 'field', label: 'Avg opp.', val: x => x.st.fieldTheta, dir: 1, r: true },
+    { key: 'travel', label: 'Connected', val: x => x.st.travelShare, dir: -1, r: true },
+    { key: 'churn', label: 'Churn', val: x => x.st.churn, dir: -1, r: true },
+    { key: 'polarity', label: 'Polarity', val: x => x.st.polarity, dir: -1, r: true },
+    { key: 'last', label: 'Last game', val: x => x.st.lastT, dir: -1 },
+  ];
+
+  A.pages.pubs = el => {
+    const pending = A.simsPending();
+    let rows = A.visibleVenues();
+    const allVals = A.D.venues.map((_, vi) => A.metric(vi, S.colourBy));
+    const col = A.colourScale(allVals, A.COLOUR_BY[S.colourBy].better);
+    const cols = PUB_COLS.filter(c => !c.cond || c.cond());
+    if (pubSort) {
+      const c = PUB_COLS.find(x => x.key === pubSort.key);
+      rows = rows.slice().sort((a, b) => {
+        const x = c.val(a), y = c.val(b);
+        if (x == null || y == null) return (x == null) - (y == null);
+        return (x < y ? -1 : x > y ? 1 : 0) * pubSort.dir;
+      });
+    }
+    const cell = (k, x) => {
+      const r = x.r, st = x.st;
+      switch (k) {
+        case 'name': return `<td><span class="dot" style="display:inline-block;vertical-align:-2px;margin-right:6px;background:${col(allVals[x.vi])}"></span>${A.pubLink(x.vi)}`
+          + `${!st.active ? '<span class="badge">inactive</span>' : ''}${r && r.nights < 20 ? '<span class="badge warn">limited data</span>' : ''}`
+          + `<div class="small muted">${esc([x.v.town, x.v.night].filter(Boolean).join(' · '))}</div></td>`;
+        case 'dist': return `<td class="r">${x.dist != null ? x.dist.toFixed(1) : '–'}</td>`;
+        case 'ev': return `<td class="r"><b class="${r ? A.signCls(r.ev) : ''}">${r ? A.money(r.ev) : '–'}</b>${r ? `<div class="small muted nw">${A.money(r.evLo)} to ${A.money(r.evHi)}</div>` : ''}</td>`;
+        case 'pWin': return `<td class="r">${r ? A.pct(r.pWin, 1) : '–'}</td>`;
+        case 'pTop3': case 'pFT': case 'pQualify': return `<td class="r">${r ? A.pct(r[k]) : '–'}</td>`;
+        case 'avgField': return `<td class="r">${st.avgField != null ? st.avgField.toFixed(1) : '–'}</td>`;
+        case 'field': return `<td class="r">${st.fieldTheta != null ? A.eloOf(st.fieldTheta) : '–'}</td>`;
+        case 'travel': return `<td class="r">${A.pct(st.travelShare)}</td>`;
+        case 'churn': return `<td class="r">${A.pct(st.churn)}</td>`;
+        case 'polarity': return `<td class="r">${st.polarity != null ? '×' + st.polarity.toFixed(1) : '–'}</td>`;
+        case 'last': return `<td class="small nw">${A.ago(st.lastT)}</td>`;
+      }
+      return '<td></td>';
+    };
+    const arrow = k => pubSort && pubSort.key === k ? (pubSort.dir > 0 ? ' ▲' : ' ▼') : '';
+    el.innerHTML = `
+      <div class="head"><div><h2>Pubs</h2>
+        <div class="muted">Best for you first: ${esc(A.COLOUR_BY[S.colourBy].label.toLowerCase())}, as ${esc(A.you().label)} (<a href="#/">change on the map</a>).</div>
+        <div class="small muted" id="pubsprog">${pending ? 'Simulating…' : ''}</div></div></div>
+      <div class="card" style="margin-bottom:14px"><div class="row" style="gap:16px">
+        <label class="field"><span>Score by</span><select id="ps-score">${Object.entries(A.COLOUR_BY).map(([k, c]) => `<option value="${k}" ${S.colourBy === k ? 'selected' : ''}>${c.label}</option>`).join('')}</select></label>
+        <label style="align-self:flex-end"><input type="checkbox" id="ps-active" ${S.activeOnly ? 'checked' : ''}> active only</label>
+        <label style="align-self:flex-end"><input type="checkbox" id="ps-limited" ${S.hideLimited ? 'checked' : ''}> hide limited data</label>
+        ${pubSort ? '<button class="btn" id="ps-reset" style="align-self:flex-end">Sort by score</button>' : ''}</div>
+        ${S.loc ? `<div class="hint">Near ${esc(S.loc.label)}${S.radius ? `, within ${S.radius} miles` : ''}. Set on the map.</div>` : ''}</div>
+      <div class="card"><div class="scroll"><table class="t" id="pubtable"><tr><th class="r">#</th>
+        ${cols.map(c => `<th class="sort ${c.r ? 'r' : ''}" data-k="${c.key}">${c.label}${arrow(c.key)}</th>`).join('')}</tr>
+        ${rows.map((x, i) => `<tr><td class="r muted">${i + 1}</td>${cols.map(c => cell(c.key, x)).join('')}</tr>`).join('')}</table></div>
+        <div class="small muted" style="margin-top:8px">${rows.length} pubs. Click a column to sort. Avg opp. = average opponent's Elo (higher = tougher); Connected = seats taken by players who also play elsewhere; Polarity ×1 = results are pure luck.</div></div>`;
+    $('#pubtable').addEventListener('click', e => {
+      const k = e.target.closest('th')?.dataset.k;
+      if (!k) return;
+      const c = PUB_COLS.find(x => x.key === k);
+      pubSort = pubSort && pubSort.key === k ? { key: k, dir: -pubSort.dir } : { key: k, dir: c.dir };
+      A.pages.pubs(el);
+    });
+    $('#ps-score').addEventListener('change', e => { S.colourBy = e.target.value; pubSort = null; A.save(); A.pages.pubs(el); });
+    $('#ps-active').addEventListener('change', e => { S.activeOnly = e.target.checked; A.save(); A.pages.pubs(el); });
+    $('#ps-limited').addEventListener('change', e => { S.hideLimited = e.target.checked; A.save(); A.pages.pubs(el); });
+    const rs = $('#ps-reset');
+    if (rs) rs.addEventListener('click', () => { pubSort = null; A.pages.pubs(el); });
+  };
 
   // --------------------------------------------------------------- player
   A.pages.player = (el, idx) => {
