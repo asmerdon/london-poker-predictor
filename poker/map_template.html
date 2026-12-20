@@ -1,5 +1,5 @@
 <title>London poker league map</title>
-<meta name="claude:search" content="An interactive map of Redtooth pub poker league venues across London, each pub showing your simulated chance of finishing in the qualifying places if you played there every week, coloured from red (low) to green (high). Pick your level from casual to strong to recolour the map, filter by game night, and open a pub for its win chance, field size and how tough the regulars are. Similar to a store locator crossed with a sports odds table.">
+<meta name="claude:search" content="An interactive map of Redtooth pub poker league venues across London, each pub showing your simulated chance of qualifying (finishing top 3 in the season table) if you played there every week, coloured from red (low) to green (high). Pick your level from casual to strong to recolour the map, filter by game night, and open a pub for its win chance, field size and how tough the regulars are. A player rankings panel lists Elo-style ratings with search. Similar to a store locator crossed with a sports odds table.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -44,6 +44,20 @@ ol{list-style:none;margin:0;padding:0 8px 20px;overflow-y:auto;flex:1}
 #map.dark .leaflet-tile-pane{filter:grayscale(1) invert(1) brightness(.82) contrast(.85)}
 .howbtn{font:inherit;font-size:14px;font-weight:600;margin-top:12px;min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:var(--chip);color:var(--ink);cursor:pointer}
 .howbtn:focus-visible{outline:2px solid var(--easy);outline-offset:2px}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.ptools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+.ptools input[type=search]{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:22px;border:1px solid var(--line);background:var(--chip);color:var(--ink);flex:1 1 220px}
+.ptools input:focus-visible{outline:2px solid var(--easy);outline-offset:1px}
+.ptools label{display:flex;align-items:center;gap:6px;font-size:14px;min-height:44px;cursor:pointer}
+.ptools input[type=checkbox]{width:18px;height:18px;accent-color:var(--easy)}
+.plist td.r{font-variant-numeric:tabular-nums;color:var(--mute)}
+.plist td.e{font-weight:700;font-variant-numeric:tabular-nums}
+.plist .vlink{font:inherit;font-size:13px;background:none;border:0;padding:2px 0;color:var(--ink);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px;cursor:pointer;text-align:left}
+.plist .vlink:hover{text-decoration-color:currentColor}
+.plist .inact{color:var(--mute)}
+.pmore{font:inherit;font-size:14px;min-height:44px;padding:0 16px;border-radius:22px;border:1px solid var(--line);background:var(--chip);color:var(--ink);cursor:pointer;margin-top:10px}
+.pempty{color:var(--mute);padding:12px 0}
+@media(max-width:600px){.how .stack thead{display:none}.how .stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.how .stack td{display:flow-root;border:0;padding:2px 0 2px 6.5em;text-align:start}.how .stack td::before{content:attr(data-l);float:left;width:6em;margin-left:-6.5em;color:var(--mute);font-weight:400}.how .stack td:empty{display:none}}
 dialog{max-width:min(680px,calc(100vw - 32px));max-height:calc(100vh - 48px);border:1px solid var(--line);border-radius:14px;padding:0;background:var(--bg);color:var(--ink)}
 dialog::backdrop{background:rgb(0 0 0 / .45)}
 .how{padding:24px clamp(18px,4vw,32px) 28px;font-size:15px}
@@ -98,7 +112,7 @@ footer a{color:inherit}
       <p class="lede" id="lede">Loading venues…</p>
       <div class="levels" id="levels" role="group" aria-label="Your level"><span>Your level</span></div>
       <div class="scale"><span id="lo"></span><i></i><span id="hi"></span><s title="Not enough recent data"></s><span>No data</span></div>
-      <button type="button" class="howbtn" id="howbtn">How the score works</button>
+      <div class="btns"><button type="button" class="howbtn" id="howbtn">How the score works</button><button type="button" class="howbtn" id="plbtn">Player rankings</button></div>
     </header>
     <div class="filters" id="filters" role="group" aria-label="Filter by game night"></div>
     <div class="count" id="count"></div>
@@ -115,7 +129,7 @@ footer a{color:inherit}
     <p class="ver">Version 2: your simulated chance of qualifying, from player ratings and night-by-night results.</p>
 
     <h3>The question it answers</h3>
-    <p>If you played at this pub every week, how often would you finish in the qualifying places (the top 3 at every London venue)? The number on each pub is that chance, for the level you pick at the top.</p>
+    <p>If you played at this pub every week, how often would you qualify, meaning finish in the top 3 of the season table (the qualifying places at every London venue)? The number on each pub is that chance, for the level you pick at the top.</p>
 
     <h3>The data</h3>
     <ul>
@@ -156,7 +170,25 @@ footer a{color:inherit}
   </div>
 </dialog>
 
+<dialog id="pl" aria-labelledby="pl-title">
+  <div class="how">
+    <button type="button" class="close" id="plclose">Close</button>
+    <h2 id="pl-title">Player rankings</h2>
+    <p class="ver" id="plintro">Elo-style ratings from every night's finishing order.</p>
+    <p style="font-size:14px">1500 is a typical opponent. A 100-point gap means the higher-rated player finishes ahead about 64% of the time; 200 points, about 76%. Night-to-night luck is large in pub poker, so ratings sit close together. Ranked players have 30+ nights since 2022; one rating per person across all venues.</p>
+    <div class="ptools">
+      <input type="search" id="plq" placeholder="Search players or venues" aria-label="Search players or venues" autocomplete="off">
+      <label><input type="checkbox" id="plact" checked> Played in the last year</label>
+    </div>
+    <div class="tbl"><table class="plist stack" id="pltable"><thead><tr><th>Rank</th><th>Player</th><th>Rating</th><th>Nights</th><th>Venues</th></tr></thead><tbody></tbody></table></div>
+    <div id="plnote" class="pempty" hidden></div>
+    <button type="button" class="pmore" id="plmore" hidden>Show more</button>
+  </div>
+</dialog>
+
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 <script>const DATA = /*__DATA__*/[];const META = /*__META__*/{};</script>
+<script src="players.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 {
@@ -188,7 +220,7 @@ function colour(v) {
 const noneCol = () => getComputedStyle(document.documentElement).getPropertyValue('--none').trim() || '#a9b1af';
 
 document.getElementById('lede').innerHTML =
-  `Your chance of finishing in the qualifying places if you played every week, at each of <b>${DATA.length}</b> Redtooth venues. ` +
+  `Your chance of <b>qualifying (finishing top 3 in the season table)</b> if you played every week, at each of <b>${DATA.length}</b> Redtooth venues. ` +
   `Simulated from <b>${esc(META.years)}</b> of results.`;
 document.getElementById('foot').innerHTML =
   `Data from <a href="https://www.redtoothpoker.com/venues/find">redtoothpoker.com</a>, scraped ${esc(META.generated)}. ` +
@@ -249,21 +281,68 @@ function popup(v) {
   return `<div class="pop">
     <h2>${esc(v.name)}</h2>
     <div class="addr">${esc(v.address)}, ${esc(v.town)} ${esc(v.postcode)}</div>
-    <div class="score">${badge(v)}<div><b>${has ? 'Chance of qualifying' : 'Not enough recent data'}</b><br><span style="color:var(--mute);font-size:13px">${has ? 'as a' + (label === 'average' ? 'n ' : ' ') + label + ' player, every week' : ''}</span></div></div>
+    <div class="score">${badge(v)}<div><b>${has ? 'Chance of qualifying (top 3)' : 'Not enough recent data'}</b><br><span style="color:var(--mute);font-size:13px">${has ? 'as a' + (label === 'average' ? 'n ' : ' ') + label + ' player, every week' : ''}</span></div></div>
     <dl>
       <dt>Game night</dt><dd>${esc(v.game_night)}</dd>
       ${has ? `<dt>Win a given night</dt><dd>${pct(v['p_win_night_' + L])}</dd>
       <dt>Points per night</dt><dd>${fmt(v['points_per_night_' + L])}</dd>` : ''}
-      <dt>Players per night</dt><dd>${fmt(v.field, 1)}</dd>
+      <dt>Average players a night</dt><dd>${fmt(v.field, 1)}</dd>
       <dt>Top 3 regulars play</dt><dd>${v.regular_attendance != null ? pct(v.regular_attendance) + ' of nights' : '–'}</dd>
       <dt>Regulars' strength</dt><dd>${v.field_rank ? `${v.field_rank} of ${v.field_ranked_of} (1 = toughest)` : '–'}</dd>
       <dt>Top-100 players</dt><dd>${v.top_players ?? '–'} of ${v.regulars ?? '–'} regulars</dd>
+      ${topRegs(v)}
       <dt>Last played</dt><dd>${esc(v.last_played ?? '–')}</dd>
       ${has ? `<dt>Based on</dt><dd>${v.sim_seasons_average} recent season${v.sim_seasons_average === 1 ? ' (limited data)' : 's'}</dd>` : ''}
     </dl>
     <a href="${esc(v.url)}" target="_blank" rel="noopener">League table on Redtooth ↗</a>
   </div>`;
 }
+
+// ---- Player rankings (names live in players.js, which is kept out of git) ----
+const PL = window.PLAYERS;
+const people = PL ? PL.rows.map(r => Object.fromEntries(PL.fields.map((f, i) => [f, r[i]]))) : [];
+const byId = new Map(people.map(p => [p.id, p]));
+const venueById = new Map(DATA.map(v => [v.venue_id, v]));
+const vname = id => { const v = venueById.get(id); return v ? v.name + (DATA.filter(x => x.name === v.name).length > 1 ? ' (' + v.town + ')' : '') : null; };
+
+function topRegs(v) {
+  if (!v.top_regulars) return '';
+  const ids = String(v.top_regulars).split(';').map(Number);
+  const names = ids.map(id => byId.get(id)).filter(Boolean);
+  if (!names.length) return '';
+  return `<dt>Strongest regulars</dt><dd>${names.map(p => `${esc(p.name)} (${p.elo})`).join('<br>')}</dd>`;
+}
+
+const pl = document.getElementById('pl'), plq = document.getElementById('plq'), plact = document.getElementById('plact');
+const plbody = document.querySelector('#pltable tbody'), plmore = document.getElementById('plmore'), plnote = document.getElementById('plnote');
+let plLimit = 100;
+const ranked = people.filter(p => p.rank != null).sort((a, b) => a.rank - b.rank);
+document.getElementById('plintro').textContent = PL
+  ? `${ranked.length.toLocaleString()} ranked players, from ${META.player_nights ?? 'every'} player-nights.`
+  : 'Player names aren\u2019t included in this copy of the map.';
+
+function renderPlayers() {
+  const q = plq.value.trim().toLowerCase();
+  const rows = ranked.filter(p => (!plact.checked || p.active) &&
+    (!q || p.name.toLowerCase().includes(q) || p.venues.some(id => (vname(id) || '').toLowerCase().includes(q))));
+  plbody.innerHTML = rows.slice(0, plLimit).map(p => `<tr class="${p.active ? '' : 'inact'}">
+      <td class="r">${p.rank}</td><td>${esc(p.name)}</td><td class="e">${p.elo}</td><td>${p.nights}</td>
+      <td>${p.venues.map(id => vname(id) ? `<button type="button" class="vlink" data-v="${id}">${esc(vname(id))}</button>` : '').filter(Boolean).join(', ')}</td></tr>`).join('');
+  plmore.hidden = rows.length <= plLimit;
+  plmore.textContent = `Show more (${(rows.length - plLimit).toLocaleString()} left)`;
+  plnote.hidden = rows.length > 0;
+  plnote.textContent = PL ? 'No players match.' : 'Run the pipeline locally (python -m poker all) to create docs/players.js with player names.';
+}
+document.getElementById('plbtn').addEventListener('click', () => { renderPlayers(); pl.showModal ? pl.showModal() : pl.setAttribute('open', ''); });
+document.getElementById('plclose').addEventListener('click', () => pl.close ? pl.close() : pl.removeAttribute('open'));
+pl.addEventListener('click', e => {
+  if (e.target === pl) return pl.close();
+  const b = e.target.closest('.vlink');
+  if (b) { pl.close(); state.night = 'All'; state.activeOnly = false; render(); select(+b.dataset.v); }
+});
+plq.addEventListener('input', () => { plLimit = 100; renderPlayers(); });
+plact.addEventListener('change', () => { plLimit = 100; renderPlayers(); });
+plmore.addEventListener('click', () => { plLimit += 200; renderPlayers(); });
 
 const visible = v => (state.night === 'All' || v.game_night === state.night) && (!state.activeOnly || v.recently_active);
 
@@ -272,12 +351,12 @@ function render() {
     b.setAttribute('aria-pressed', b.dataset.a ? state.activeOnly : b.dataset.n === state.night);
   for (const b of levels.querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.l === state.level);
   const shown = DATA.filter(visible).sort((a, b) => (P(b) ?? -1) - (P(a) ?? -1));
-  document.getElementById('count').textContent = `${shown.length} venue${shown.length === 1 ? '' : 's'}, best chance first`;
+  document.getElementById('count').textContent = `${shown.length} venue${shown.length === 1 ? '' : 's'}, best chance first · right: average players a night`;
   document.getElementById('list').innerHTML = shown.map(v => `
     <li class="row${v.recently_active ? '' : ' inactive'}${state.selected === v.venue_id ? ' on' : ''}" tabindex="0" id="v-${v.venue_id}" data-id="${v.venue_id}">
       ${badge(v)}
       <div><div class="nm">${esc(v.name)}</div><div class="sub">${esc(v.town)} · ${esc(v.game_night)}</div></div>
-      <div class="fld"><b>${fmt(v.field, 0)}</b>per night</div>
+      <div class="fld" title="Average players per night"><b>${fmt(v.field, 0)}</b>avg players</div>
     </li>`).join('');
   if (map) for (const v of DATA) {
     const m = markers[v.venue_id];

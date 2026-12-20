@@ -68,7 +68,13 @@ maximum likelihood over every night at every venue, with:
   one scale.
 
 A rating gap of `d` means the stronger player finishes ahead head to head with
-probability `1 / (1 + exp(-d))`.
+probability `1 / (1 + exp(-d))`. The map shows ratings on an Elo scale
+(`1500 + d * 400 / ln 10`, with 1500 = a typical opponent), which gives exactly
+the same head-to-head odds as chess Elo.
+
+Player names never go into git: the "Player rankings" panel reads
+`docs/players.js`, which `python -m poker map` writes locally and `.gitignore`
+excludes. Without it the map still works and the panel says names aren't included.
 
 **2. Simulation** (`poker/simulate.py`). For each venue, its last four seasons
 (6+ nights each) are replayed with the real attendance, plus "you" playing every
@@ -104,7 +110,8 @@ reach 3rd (25%), as a weighted z-score ranked to 0-100. Still output as
 | `data/processed/standings.csv` | every player row of every table | no (players' names) |
 | `data/processed/results.csv` | every player's points on every night | no (players' ids) |
 | `data/processed/players.csv` | every person's rating and London rank | no (players' names) |
-| `docs/index.html` | the map | yes |
+| `docs/index.html` | the map (venue data and anonymous player ids only) | yes |
+| `docs/players.js` | player rankings with names, loaded by the map if present | no (players' names) |
 
 ## Ideas for the next pass
 

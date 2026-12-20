@@ -285,7 +285,20 @@ def run_v2(st, venues, vs, people, scores, results):
     players["head_to_head_vs_average"] = 1 / (1 + np.exp(-(players["rating"] - levels["average"])))
     ranked = players["nights"] >= 30
     players.loc[ranked, "london_rank"] = players.loc[ranked, "rating"].rank(ascending=False, method="min")
+    # Elo-style scale: 1500 = a typical opponent. Plackett-Luce head-to-head odds
+    # 1/(1+exp(-d)) equal Elo's 1/(1+10^(-D/400)) with D = d * 400/ln(10).
+    players["elo"] = 1500 + (players["rating"] - levels["average"]) * 400 / np.log(10)
+    venue_nights = nights.groupby(["person", "venue_id"]).size().sort_values(ascending=False)
+    players["venue_ids"] = (venue_nights.reset_index().groupby("person")["venue_id"]
+                            .apply(lambda v: ";".join(map(str, v))))
     players = players.sort_values("rating", ascending=False)
+
+    # Each venue's three highest-rated regulars (5+ nights in the last year).
+    recent = nights[nights["t"] >= nights["t"].max() - 1]
+    reg = recent.groupby(["venue_id", "person"]).size().reset_index(name="n").query("n >= 5")
+    reg["rating"] = reg["person"].map(r)
+    top_regs = (reg.sort_values("rating", ascending=False).groupby("venue_id")["person"]
+                   .apply(lambda p: ";".join(map(str, p.head(3)))).rename("top_regulars"))
 
     scores = scores.merge(sim, on="venue_id", how="left").merge(fs, on="venue_id", how="left")
     scores["rated"] = scores["p_qualify_average"].notna()
@@ -293,4 +306,5 @@ def run_v2(st, venues, vs, people, scores, results):
     ok = scores["field_rating"].notna()
     scores.loc[ok, "field_rank"] = scores.loc[ok, "field_rating"].rank(ascending=False, method="min")
     scores["field_ranked_of"] = int(ok.sum())
+    scores = scores.merge(top_regs, left_on="venue_id", right_index=True, how="left")
     return scores, players

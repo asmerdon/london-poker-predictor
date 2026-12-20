@@ -18,7 +18,7 @@ HERE = Path(__file__).resolve().parent
 BASE_FIELDS = ["venue_id", "name", "address", "town", "postcode", "lat", "lng", "game_night", "url",
                "rated", "recently_active", "ease_score", "v1_ease_score", "field", "seasons",
                "nights_total", "last_played", "field_rating", "field_rank", "field_ranked_of",
-               "top_players", "regulars", "regular_attendance", "sim_seasons_average"]
+               "top_players", "regulars", "regular_attendance", "sim_seasons_average", "top_regulars"]
 SIM_PREFIXES = ("p_qualify_", "p_win_night_", "p_top3_night_", "points_per_night_")
 INT_FIELDS = {"seasons", "field_rank", "field_ranked_of", "top_players", "regulars", "sim_seasons_average"}
 
@@ -68,5 +68,35 @@ def build(out: Path = config.DOCS / "index.html") -> Path:
     page = '<!doctype html>\n<html lang="en">\n<meta charset="utf-8">\n' + page
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(page, encoding="utf-8")
+    write_players(df, out.parent / "players.js")
     print(f"map with {len(records)} venues -> {out}")
     return out
+
+
+def write_players(venue_df: pd.DataFrame, out: Path) -> None:
+    """Player rankings with names, in a separate file that git ignores.
+
+    The committed map only carries anonymous player ids; it loads this file if
+    it is present (locally or in a private preview) to show names.
+    """
+    path = config.PROCESSED / "players.csv"
+    if not path.exists() or "elo" not in pd.read_csv(path, nrows=1):
+        return
+    p = pd.read_csv(path, index_col=0)
+    needed = {int(x) for ids in venue_df.get("top_regulars", pd.Series(dtype=str)).dropna()
+              for x in str(ids).split(";") if x}
+    keep = p[p["london_rank"].notna() | p.index.isin(needed)]
+    now = p["last_t"].max()
+    def tidy(name: str) -> str:
+        name = " ".join(str(name).split())
+        return name.title() if name.isupper() or name.islower() else name
+
+    rows = [[int(pid), tidy(r["name"]), round(float(r["elo"])), int(r["nights"]),
+             [int(v) for v in str(r["venue_ids"]).split(";") if v],
+             bool(r["last_t"] >= now - 1), None if pd.isna(r["london_rank"]) else int(r["london_rank"])]
+            for pid, r in keep.iterrows()]
+    payload = {"fields": ["id", "name", "elo", "nights", "venues", "active", "rank"],
+               "min_nights": 30, "rows": rows}
+    out.write_text("window.PLAYERS = " + json.dumps(payload, ensure_ascii=False).replace("</", "<\\/") + ";\n",
+                   encoding="utf-8")
+    print(f"{len(rows)} players -> {out} (gitignored)")

@@ -7,3 +7,4 @@ data/raw/
 data/processed/standings.csv
 data/processed/players.csv
 data/processed/results.csv
+docs/players.js
