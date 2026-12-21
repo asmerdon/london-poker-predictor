@@ -84,9 +84,16 @@ test('simulation: stronger you does better, payouts add up', () => {
   assert.ok(weak.evLo <= weak.ev && weak.ev <= weak.evHi);
 });
 
-test('prizes: percentage and fixed', () => {
-  assert.deepStrictEqual(TP.prizes({ buyin: 10, rake: 10, added: 0, mode: 'pct', payouts: [50, 30, 20] }, 10), [45, 27, 18]);
-  assert.deepStrictEqual(TP.prizes({ buyin: 5, mode: 'fixed', payouts: [50, 20] }, 30), [50, 20]);
+test('prizes: percentages, fixed amounts, mixed, rebuys', () => {
+  assert.deepStrictEqual(TP.prizes({ buyin: 10, payouts: ['50%', '30%', '20%'] }, 10), [50, 30, 20]);
+  assert.deepStrictEqual(TP.prizes({ buyin: 10, mode: 'pct', payouts: [50, 30, 20] }, 10), [50, 30, 20]);   // old format
+  assert.deepStrictEqual(TP.prizes({ buyin: 5, mode: 'fixed', payouts: [50, 20] }, 30), [50, 20]);           // old format
+  // 3rd gets the buy-in back; 1st and 2nd split the rest 60/40.
+  assert.deepStrictEqual(TP.prizes({ buyin: 10, payouts: ['60%', '40%', 'buy-in'] }, 11), [60, 40, 10]);
+  assert.deepStrictEqual(TP.prizes({ buyin: 10, payouts: ['60%', '40%', '£10'] }, 11), [60, 40, 10]);
+  // Rebuys: 10 players, £5 rebuy, 0.4 rebuys each: pot 10 * (10 + 2) = 120.
+  assert.deepStrictEqual(TP.prizes({ buyin: 10, rebuy: 5, rebuys: 0.4, payouts: ['100%'] }, 10), [120]);
+  assert.strictEqual(TP.costOf({ buyin: 10, rebuy: 5, rebuys: 0.4 }), 12);
 });
 
 test('pub stats, polarity and head-to-head', () => {
@@ -94,8 +101,12 @@ test('pub stats, polarity and head-to-head', () => {
   const D = TP.prepare(games, venues, null);
   D.batch = { variants: { pl_hl2: { sd: new Array(60).fill(0.2) } } };
   const M = TP.model(D, 'elo', JSON.parse(JSON.stringify(TP.DEFAULT_PARAMS)));
-  const st = TP.venueStats(D, M, 0, { windowYears: 2 });
+  const st = TP.venueStats(D, M, 0, { windowYears: 2, regMin: 3, regWeeks: 52 });
   assert.ok(st.avgField > 10 && st.avgField < 20);
+  assert.ok(st.fieldPct > 0 && st.fieldPct < 1, 'field percentile');
+  assert.ok(st.regulars.length > 0 && st.regulars.every(r => r.nights >= 3), 'regulars follow the rule');
+  // Prize money only moves between players: regulars + everyone else = pot paid out - money put in = 0.
+  close(st.regProfit + st.otherProfit, 0, 1e-6, 'regulars and others net to zero when the whole pot is paid');
   assert.ok(st.travelShare > 0 && st.linkedPubs === 1);
   // Venue 0 has a wide skill spread, venue 1 none: venue 0 is more polarised.
   const st1 = TP.venueStats(D, M, 1, { windowYears: 2 });

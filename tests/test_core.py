@@ -89,7 +89,8 @@ class CleanName(unittest.TestCase):
             "Zz_Dana Sample": "Dana Sample", "Xx Dana Sample": "Dana Sample", "Y Dana Sample": "Dana Sample",
             "Z..Dana Sample": "Dana Sample", "_Dana Sample": "Dana Sample", "ZDana ZSample": "Dana Sample",
             "Dana Sample (old)": "Dana Sample", "Dana Sample (Do Not Use)": "Dana Sample",
-            "XDana Sample": "Dana Sample",
+            "XDana Sample": "Dana Sample", "YDana Sample": "Dana Sample",
+            "Zdana ZSample": "dana Sample", "ZD. ZSample": "D. Sample",
         }
         for raw, want in cases.items():
             self.assertEqual(" ".join(model.clean_name(raw).split()), want, raw)

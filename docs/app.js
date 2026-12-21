@@ -15,6 +15,7 @@
     ev: { label: 'Expected £ per night', better: 1 },
     pWin: { label: 'Chance of winning a night', better: 1 },
     pTop3: { label: 'Chance of a top-3 finish', better: 1 },
+    pCash: { label: 'Chance of cashing (a paid place)', better: 1 },
     pFT: { label: 'Chance of the final table (top 8)', better: 1 },
     pQualify: { label: 'Chance of qualifying (season top 3)', better: 1 },
     field: { label: 'Field strength (weaker = greener)', better: -1 },
@@ -31,6 +32,10 @@
     rank: { minNights: 10, k: 1, activeOnly: false },
     pay: { ...TP.DEFAULT_PAY },
     basemap: 'streets',
+    regulars: { minNights: 10, weeks: 26 },
+    excluded: [],          // player keys left out of pub calculations
+    retiredMonths: 0,      // also leave out anyone who hasn't played anywhere for this long (0 = off)
+    pins: [],              // [{t: 'pub', id} | {t: 'player', key}]
   };
   function load(key, fallback) {
     try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch (e) { return fallback; }
@@ -43,8 +48,22 @@
     return out;
   }
   const S = merge(DEFAULTS, load('toothpick-settings', {}));
+
   let pubLocal = load('toothpick-pubs', {});
   let pubRepo = {};
+  /* Old settings: house cut and added money are gone; payouts were numbers
+     plus a % / £ mode, now each place says which ("50%", "£10"). */
+  function upgradePay(pay) {
+    if (!pay) return pay;
+    delete pay.rake; delete pay.added;
+    if (pay.payouts && pay.payouts.some(x => typeof x === 'number'))
+      pay.payouts = TP.payPlaces(pay).map(x => x.gbp != null ? '£' + x.gbp : x.pct + '%');
+    delete pay.mode;
+    return pay;
+  }
+  upgradePay(S.pay);
+  for (const info of Object.values(pubLocal)) upgradePay(info && info.pay);
+  if (S.you.player != null && S.you.key == null) delete S.you.player;   // old index-based "play as"
 
   // ------------------------------------------------------------- state
   const A = window.App = { S, LEVELS, COLOUR_BY, esc, $, D: null, M: null, names: null, meta: null,
@@ -74,11 +93,18 @@
   const gbp0 = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP', maximumFractionDigits: 0 });
   A.money = (x, whole) => x == null || isNaN(x) ? '–' : (x > 0 ? '+' : x < 0 ? '−' : '') + (whole ? gbp0 : gbp).format(Math.abs(x));
   A.pct = (x, d = 0) => x == null || isNaN(x) ? '–' : (100 * x).toFixed(d) + '%';
+  A.ord = n => { const m = n % 100; return n + (m >= 11 && m <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'); };
+  /* Percentile as an ordinal: 0.973 -> "97th". */
+  A.pctl = x => x == null || isNaN(x) ? '–' : A.ord(Math.min(99, Math.max(1, Math.floor(100 * x))));
+  A.pctlOf = p => A.pctl(A.M.pct[p]);
+  A.payoutText = pay => TP.payPlaces(pay).map(x => x.gbp != null ? '£' + +x.gbp.toFixed(2) : +x.pct.toFixed(2) + '%').join(', ');
   A.eloOf = th => Math.round(TP.elo(th));
   A.signCls = x => x > 0.005 ? 'pos' : x < -0.005 ? 'neg' : '';
   A.name = p => A.names ? (A.names[p] || `Player #${p}`) : `Player #${p}`;
   A.playerLink = p => `<a href="#/player/${p}">${esc(A.name(p))}</a>`;
   A.pubLink = vi => `<a href="#/pub/${A.D.venues[vi].id}">${esc(A.D.venues[vi].name)}</a>`;
+  A.keyOf = p => A.D.keys ? A.D.keys[p] : String(p);
+  A.pOfKey = k => A.D.pByKey ? A.D.pByKey.get(k) : (Number.isInteger(+k) ? +k : undefined);
   A.when = t => { const y = Math.floor(t + 1e-9), s = Math.floor((t - y) * 4 + 1e-9) + 1; return `${TP.yearLabel(y)} S${s}`; };
   A.ago = t => {
     const d = A.D.tMax - t;
@@ -88,25 +114,69 @@
   // --------------------------------------------------------------- "you"
   A.you = () => {
     const M = A.M, y = S.you;
-    if (y.mode === 'player' && y.player != null && y.player < A.D.P)
-      return { theta: M.theta[y.player], sd: M.sd[y.player], label: A.name(y.player), short: A.name(y.player) };
+    const yp = y.key != null ? A.pOfKey(y.key) : null;
+    if (y.mode === 'player' && yp != null)
+      return { theta: M.theta[yp], sd: M.sd[yp], label: A.name(yp), short: A.name(yp) };
     if (y.mode === 'elo') return { theta: TP.thetaFromElo(+y.elo || 1500), sd: 0, label: `a player with Elo ${y.elo}`, short: `Elo ${y.elo}` };
     const L = LEVELS.find(l => l.key === y.level) || LEVELS[2];
-    return { theta: M.levels[L.key], sd: 0, label: `a${L.key === 'average' ? 'n' : ''} ${L.label.toLowerCase()} player (better than ${L.pct}% of opponents)`, short: L.label };
+    return { theta: M.levels[L.key], sd: 0, label: `a${L.key === 'average' ? 'n' : ''} ${L.label.toLowerCase()} player (${A.ord(L.pct)} percentile)`, short: L.label };
   };
 
   // -------------------------------------------------------- computation
-  A.simOpts = () => ({ ...S.sim, uncertainty: S.uncertainty });
+  A.simOpts = () => ({ ...S.sim, uncertainty: S.uncertainty, exclude: A.excludeArr });
+
+  /* Left out of pub calculations: players excluded by hand, plus (optionally)
+     anyone who hasn't played anywhere for S.retiredMonths months. */
+  A.isExcluded = p => !!(A.excludeArr && A.excludeArr[p]);
+  A.manualExcluded = p => S.excluded.includes(A.keyOf(p));
+  function buildExclude() {
+    const D = A.D, arr = new Uint8Array(D.P);
+    let any = false;
+    for (const k of S.excluded) { const p = A.pOfKey(k); if (p != null) { arr[p] = 1; any = true; } }
+    if (S.retiredMonths > 0) {
+      const cut = D.tMax - S.retiredMonths / 12;
+      for (let p = 0; p < D.P; p++) if (D.nights[D.eNight[D.start[p + 1] - 1]].t < cut) { arr[p] = 1; any = true; }
+    }
+    A.excludeArr = any ? arr : null;
+  }
+  A.setExcluded = (p, on) => {
+    const k = A.keyOf(p);
+    S.excluded = S.excluded.filter(x => x !== k);
+    if (on) S.excluded.push(k);
+    A.refresh({ model: false });
+  };
+
+  // Pins in the top bar.
+  A.isPinned = (t, id) => S.pins.some(x => x.t === t && x.id === id);
+  A.togglePin = (t, id) => {
+    if (A.isPinned(t, id)) S.pins = S.pins.filter(x => !(x.t === t && x.id === id));
+    else S.pins.push({ t, id });
+    A.save(); renderPins();
+  };
+  function renderPins() {
+    const bar = $('#pinbar');
+    const items = S.pins.map(x => {
+      if (x.t === 'pub') { const vi = A.D.venueById.get(x.id); return vi == null ? null : { ...x, href: `#/pub/${x.id}`, label: A.D.venues[vi].name, icon: '🍺' }; }
+      const p = A.pOfKey(x.id);
+      return p == null ? null : { ...x, href: `#/player/${p}`, label: A.name(p), icon: '👤' };
+    }).filter(Boolean);
+    bar.innerHTML = items.map(x => `<span class="pin"><a href="${x.href}">${x.icon} ${esc(x.label)}</a><button title="Unpin" data-t="${x.t}" data-id="${esc(x.id)}">×</button></span>`).join('');
+    bar.classList.toggle('hide', !items.length);
+    document.body.classList.toggle('haspins', items.length > 0);
+    if (map) setTimeout(() => map.resize(), 0);
+  }
+  A.renderPins = renderPins;
   A.sim = vi => {
     if (!A.sims.has(vi)) A.sims.set(vi, TP.simulateVenue(A.D, A.M, vi, A.you(), A.payFor(vi), A.simOpts()));
     return A.sims.get(vi);
   };
   A.stat = vi => {
-    if (!A.stats.has(vi)) A.stats.set(vi, TP.venueStats(A.D, A.M, vi, { windowYears: S.windowYears }));
+    if (!A.stats.has(vi)) A.stats.set(vi, TP.venueStats(A.D, A.M, vi, { windowYears: S.windowYears,
+      regMin: S.regulars.minNights, regWeeks: S.regulars.weeks, pay: A.payFor(vi), exclude: A.excludeArr }));
     return A.stats.get(vi);
   };
   A.metric = (vi, key) => {
-    if (key === 'field') { const st = A.stat(vi); return st && st.fieldTheta != null ? st.fieldTheta : null; }
+    if (key === 'field') { const st = A.stat(vi); return st && st.fieldPct != null ? st.fieldPct : null; }
     const r = A.sims.get(vi);
     return r ? r[key] : null;
   };
@@ -114,6 +184,8 @@
   /* Re-fit the model (if needed) and re-run everything. */
   A.refresh = (opts = {}) => {
     if (opts.model !== false) A.M = TP.model(A.D, S.model, S.params);
+    buildExclude();
+    A.earn = null;
     A.sims.clear();
     A.stats.clear();
     fieldRanks = null;
@@ -125,8 +197,8 @@
   let fieldRanks = null;
   A.fieldRank = vi => {
     if (!fieldRanks) {
-      const list = A.D.venues.map((_, i) => [i, A.stat(i)]).filter(([, s]) => s && s.fieldTheta != null && s.recentNights >= 10 && s.active)
-        .sort((a, b) => b[1].fieldTheta - a[1].fieldTheta);
+      const list = A.D.venues.map((_, i) => [i, A.stat(i)]).filter(([, s]) => s && s.fieldPct != null && s.recentNights >= 10 && s.active)
+        .sort((a, b) => b[1].fieldPct - a[1].fieldPct);
       fieldRanks = { of: list.length, rank: new Map(list.map(([i], r) => [i, r + 1])) };
     }
     return { rank: fieldRanks.rank.get(vi), of: fieldRanks.of };
@@ -167,9 +239,10 @@
     A.names = data.names;
     if (remember) store('toothpick-pw', pw);
     lockButton();
+    renderPins();
     route();
   };
-  A.lock = () => { A.names = null; try { localStorage.removeItem('toothpick-pw'); } catch (e) { /* ignore */ } lockButton(); route(); };
+  A.lock = () => { A.names = null; try { localStorage.removeItem('toothpick-pw'); } catch (e) { /* ignore */ } lockButton(); renderPins(); route(); };
   function lockButton() { $('#lockbtn').innerHTML = A.names ? '🔓<span> Names shown</span>' : '🔒<span> Show names</span>'; }
   $('#lockbtn').addEventListener('click', () => {
     if (A.names) { A.lock(); return; }
@@ -207,7 +280,9 @@
   const STYLES = {
     streets: 'https://tiles.openfreemap.org/styles/liberty',
     light: 'https://tiles.openfreemap.org/styles/positron',
+    dark: 'https://tiles.openfreemap.org/styles/dark',
   };
+  const STYLE_LABEL = { streets: 'Streets', light: 'Light', dark: 'Dark' };
   const RASTER = { version: 8, sources: { osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
     tileSize: 256, maxzoom: 19, attribution: '© OpenStreetMap contributors' } }, layers: [{ id: 'osm', type: 'raster', source: 'osm' }] };
 
@@ -228,7 +303,7 @@
     setTimeout(() => { if (!loaded && !fellBack) { fellBack = true; map.setStyle(RASTER); } }, 8000);
     const ctl = document.createElement('div');
     ctl.className = 'mapctl';
-    ctl.innerHTML = Object.keys(STYLES).map(k => `<button class="chip ${S.basemap === k ? 'on' : ''}" data-style="${k}">${k === 'streets' ? 'Streets' : 'Light'}</button>`).join('');
+    ctl.innerHTML = Object.keys(STYLES).map(k => `<button class="chip ${S.basemap === k ? 'on' : ''}" data-style="${k}">${STYLE_LABEL[k]}</button>`).join('');
     ctl.addEventListener('click', e => {
       const k = e.target.dataset.style;
       if (!k) return;
@@ -287,9 +362,13 @@
   function metricText(key, x) {
     if (x == null) return '–';
     if (key === 'ev') return A.money(x);
-    if (key === 'field') return String(A.eloOf(x));
+    if (key === 'field') return A.pctl(x);
     return A.pct(x, key === 'pWin' ? 1 : 0);
   }
+  /* Caption under a pub's headline number, so a bare % or number says what it is. */
+  const METRIC_CAPTION = { ev: 'a night', pWin: 'to win', pTop3: 'to make top 3', pCash: 'to cash', pFT: 'to make top 8',
+    pQualify: 'to qualify', field: 'pctl opponent' };
+  A.metricCaption = key => METRIC_CAPTION[key] || '';
   A.metricText = metricText;
 
   function renderMapData() {
@@ -308,13 +387,18 @@
     ul.innerHTML = list.map(({ vi, v, st, r, dist, m }) => {
       const limited = r && r.nights < 20;
       const sub = [v.town, v.night, dist != null ? dist.toFixed(1) + ' mi' : null].filter(Boolean).join(' · ');
-      const second = S.colourBy === 'ev' ? (r ? `win ${A.pct(r.pWin, 1)} · top 8 ${A.pct(r.pFT)}` : 'not enough recent data')
-        : (r ? `${A.money(r.ev)} a night` : 'not enough recent data');
+      // With 3 paid places "to cash" and "top 3" are the same number: say it once.
+      const cash3 = r && r.paidPlaces === 3;
+      const cashTxt = r ? (cash3 ? `${A.pct(r.pTop3)} top 3 (cash)` : `${A.pct(r.pCash)} to cash · ${A.pct(r.pTop3)} top 3`) : '';
+      const second = !r ? 'not enough recent data'
+        : S.colourBy === 'ev' ? `${cashTxt} · ${A.pct(r.pWin)} win`
+        : S.colourBy === 'pTop3' || S.colourBy === 'pCash' ? `${A.money(r.ev)} a night${cash3 ? '' : ` · ${A.pct(S.colourBy === 'pTop3' ? r.pCash : r.pTop3)} ${S.colourBy === 'pTop3' ? 'to cash' : 'top 3'}`}`
+        : `${A.money(r.ev)} a night · ${A.pct(r.pTop3)} top 3`;
       return `<li class="pub ${vi === selected ? 'sel' : ''}" data-vi="${vi}">
         <span class="dot" style="background:${col(allVals[vi])}"></span>
         <div><div class="nm">${esc(v.name)}${!st.active ? '<span class="badge">inactive</span>' : ''}${limited ? '<span class="badge warn">limited data</span>' : ''}</div>
           <div class="sub">${esc(sub)}</div></div>
-        <div class="val"><b class="${S.colourBy === 'ev' ? A.signCls(m) : ''}">${metricText(S.colourBy, m)}</b><div>${second}</div></div></li>`;
+        <div class="val"><b class="${S.colourBy === 'ev' ? A.signCls(m) : ''}">${metricText(S.colourBy, m)}</b> <span class="cap">${m == null ? '' : A.metricCaption(S.colourBy)}</span><div>${second}</div></div></li>`;
     }).join('') || '<li class="pub"><span></span><div class="muted">No pubs match these filters.</div></li>';
     $('#listcount').textContent = `${list.length} pubs`;
     if (selected != null && popup && popup.isOpen()) popup.setHTML(popupHTML(selected));
@@ -324,9 +408,11 @@
     const v = A.D.venues[vi], r = A.sims.get(vi), st = A.stat(vi), fr = A.fieldRank(vi);
     const rows = r ? [
       ['Expected £ a night', `<span class="${A.signCls(r.ev)}">${A.money(r.ev)}</span>`],
-      ['Win a night', A.pct(r.pWin, 1)], ['Final table (top 8)', A.pct(r.pFT)], ['Qualify (season top 3)', A.pct(r.pQualify)],
-      ['Players a night', r.avgField.toFixed(1)],
+      ['Top 3', A.pct(r.pTop3)], ['Cash (top ' + r.paidPlaces + ')', A.pct(r.pCash)], ['Win', A.pct(r.pWin, 1)],
+      ['Final table (top 8)', A.pct(r.pFT)], ['Qualify (season top 3)', A.pct(r.pQualify)],
     ] : [['Recent data', 'not enough']];
+    if (st && st.avgField6m != null) rows.push(['Players a night', `${st.avgField6m.toFixed(1)} <span class="muted small">(6 mo)</span>`]);
+    if (st && st.fieldPct != null) rows.push(['Average opponent', `${A.pctl(st.fieldPct)} pctl`]);
     if (fr.rank) rows.push(['Toughness rank', `${fr.rank} of ${fr.of} (1 = toughest)`]);
     return `<div class="pop"><h3>${esc(v.name)}</h3><div class="muted small">${esc([v.town, v.night].filter(Boolean).join(' · '))}${st && !st.active ? ' · inactive' : ''}</div>
       <table>${rows.map(([k, x]) => `<tr><td>${k}</td><td>${x}</td></tr>`).join('')}</table>
@@ -358,7 +444,7 @@
           <button class="chip ${y.mode === 'elo' ? 'on' : ''}" data-mode="elo">Elo…</button>
           <button class="chip ${y.mode === 'player' ? 'on' : ''}" data-mode="player">Play as…</button></div>
         ${y.mode === 'elo' ? `<div class="row" style="margin-top:8px"><label>Your Elo</label><input type="number" id="youelo" value="${esc(y.elo)}" step="10"></div>` : ''}
-        ${y.mode === 'player' ? `<div class="row" style="margin-top:8px"><input type="text" id="youplayer" list="plist" placeholder="${A.names ? 'Type a name' : 'Player number, e.g. #123'}" value="${y.player != null ? esc(A.name(y.player)) : ''}" style="flex:1">${playerOpts}</div>` : ''}
+        ${y.mode === 'player' ? `<div class="row" style="margin-top:8px"><input type="text" id="youplayer" list="plist" placeholder="${A.names ? 'Type a name' : 'Player number, e.g. #123'}" value="${y.key != null && A.pOfKey(y.key) != null ? esc(A.name(A.pOfKey(y.key))) : ''}" style="flex:1">${playerOpts}</div>` : ''}
         <div class="hint">${youHint()}</div>
       </div>
       <div class="side-sec">
@@ -376,7 +462,7 @@
           <label><input type="checkbox" id="limited" ${S.hideLimited ? 'checked' : ''}> hide limited data</label></div>
         <div class="legend" style="margin-top:10px"><span>${COLOUR_BY[S.colourBy].better > 0 ? 'worse' : 'stronger'}</span><div class="bar" style="background:linear-gradient(90deg,#d93025,#f9ab00,#1e8e3e)"></div><span>${COLOUR_BY[S.colourBy].better > 0 ? 'better' : 'weaker'}</span></div>
       </div>
-      <div class="side-sec small muted" style="padding-top:8px;padding-bottom:8px"><span id="listcount"></span> · model: <a href="#/model">${esc(TP.MODEL[S.model].short)}</a> · ${S.pay.mode === 'pct' ? `£${S.pay.buyin} buy-in, top ${S.pay.payouts.length} paid` : 'fixed prizes'} (<a href="#/model">change</a>)</div>
+      <div class="side-sec small muted" style="padding-top:8px;padding-bottom:8px"><span id="listcount"></span> · model: <a href="#/model">${esc(TP.MODEL[S.model].short)}</a> · £${S.pay.buyin} buy-in, top ${TP.payPlaces(S.pay).length} paid (<a href="#/model">change</a>)</div>
       <ul class="pubs" id="publist"></ul>
       <div class="side-sec small muted">Data: ${esc(A.meta.years)} · ${A.meta.n_nights.toLocaleString()} nights · updated ${esc(A.meta.generated)}</div>`;
 
@@ -392,7 +478,7 @@
     const pIn = $('#youplayer');
     if (pIn) pIn.addEventListener('change', () => {
       const p = findPlayer(pIn.value);
-      if (p != null) { S.you.player = p; A.refresh({ model: false }); }
+      if (p != null) { S.you.key = A.keyOf(p); A.refresh({ model: false }); }
     });
     $('#colourby').addEventListener('change', e => { S.colourBy = e.target.value; A.save(); renderSide(); renderMapData(); });
     $('#sort').addEventListener('change', e => { S.sort = e.target.value; A.save(); renderMapData(); });
@@ -420,9 +506,9 @@
 
   function youHint() {
     const you = A.you();
-    const base = `Simulated as ${esc(you.label)}: Elo ${A.eloOf(you.theta)}`;
-    return S.you.mode === 'player' && S.you.player == null ? 'Pick a player to simulate as them.' :
-      base + (you.sd ? ` ± ${Math.round(you.sd * TP.ELO_PER_THETA)}` : '') + '. 1500 = a typical opponent.';
+    if (S.you.mode === 'player' && (S.you.key == null || A.pOfKey(S.you.key) == null)) return 'Pick a player to simulate as them.';
+    if (S.you.mode === 'level') return `Better than ${Math.round(100 * A.M.pctOf(you.theta))}% of active players (Elo ${A.eloOf(you.theta)}).`;
+    return `Simulated as ${esc(you.label)}: ${A.pctl(A.M.pctOf(you.theta))} percentile (better than ${Math.floor(100 * A.M.pctOf(you.theta))}% of active players), Elo ${A.eloOf(you.theta)}.`;
   }
 
   function playerDatalist() {
@@ -472,12 +558,15 @@
     const get = async f => { const r = await fetch(f, { cache: 'no-cache' }); if (!r.ok) throw new Error(f); return r.json(); };
     try {
       const [games, venues, batch, meta] = await Promise.all(['data/games.json', 'data/venues.json', 'data/batch.json', 'data/meta.json'].map(get));
-      try { pubRepo = await get('data/pub_settings.json'); } catch (e) { pubRepo = {}; }
+      try { pubRepo = await get('data/pub_settings.json'); for (const info of Object.values(pubRepo)) upgradePay(info && info.pay); } catch (e) { pubRepo = {}; }
       A.meta = meta;
       A.D = TP.prepare(games, venues, batch);
       A.D.venueById = new Map(venues.map((v, i) => [v.id, i]));
+      A.D.keys = games.keys || null;
+      A.D.pByKey = games.keys ? new Map(games.keys.map((k, i) => [k, i])) : null;
       if (!TP.MODEL[S.model]) S.model = 'pl_hl2';
       A.M = TP.model(A.D, S.model, S.params);
+      buildExclude();
     } catch (e) {
       $('#loading').innerHTML = `Could not load the data (${esc(e.message)}).<br>If you opened the file directly, serve the folder instead: <code>cd docs && python3 -m http.server</code>`;
       return;
@@ -485,6 +574,11 @@
     const pw = load('toothpick-pw', null);
     if (pw && window.PLAYERS_ENC) { try { await A.unlock(pw, false); } catch (e) { /* stale password */ } }
     lockButton();
+    renderPins();
+    $('#pinbar').addEventListener('click', e => {
+      const b = e.target.closest('button[data-t]');
+      if (b) { A.togglePin(b.dataset.t, b.dataset.t === 'pub' ? +b.dataset.id : b.dataset.id); A.route(); }
+    });
     $('#mapview').classList.remove('hide');
     initMap();
     runSims();

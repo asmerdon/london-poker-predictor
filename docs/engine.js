@@ -411,9 +411,36 @@
     const levels = { casual: q(0.25) - centre, average: 0, good: q(0.75) - centre, strong: q(0.9) - centre, top: q(0.97) - centre };
     const M = { key, s, theta, sd, frozenTheta, raw, levels, centre,
       eval: Object.assign({ ll }, holdoutStats(D, raw.frozen)), sdBorrowed: !!borrowed };
+    percentiles(D, M);
     _models.set(raw, M);
     _last.set(key, M);
     return M;
+  }
+
+  /* Percentile of every player: the share of active players (10+ nights,
+     played in the last 2 years) rated below them. Elo-style numbers bunch up
+     (most players sit within ±150 of 1500); percentiles spread them out. */
+  function percentiles(D, M) {
+    const pool = [];
+    for (let p = 0; p < D.P; p++) {
+      if (nightsOf(D, p) < 10) continue;
+      if (D.nights[D.eNight[D.start[p + 1] - 1]].t < D.tMax - 2) continue;
+      pool.push(M.theta[p]);
+    }
+    pool.sort((a, b) => a - b);
+    const of = th => {
+      let lo = 0, hi = pool.length;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (pool[m] < th) lo = m + 1; else hi = m; }
+      return pool.length ? lo / pool.length : 0.5;
+    };
+    M.pct = new Float64Array(D.P);
+    for (let p = 0; p < D.P; p++) M.pct[p] = of(M.theta[p]);
+    M.pctOf = of;
+    M.poolSize = pool.length;
+    // "How good are you?" levels are percentiles of the same pool.
+    const q = f => pool.length ? pool[Math.min(pool.length - 1, Math.floor(f * pool.length))] : 0;
+    M.levels = { casual: q(0.25), average: q(0.5), good: q(0.75), strong: q(0.9), top: q(0.97) };
+    return M.pct;
   }
 
   function historyOf(D, M, params, p) {
@@ -434,12 +461,32 @@
   const thetaFromElo = e => (e - 1500) / ELO_PER_THETA;
 
   // ------------------------------------------------------------- payouts
-  const DEFAULT_PAY = { buyin: 10, rake: 0, added: 0, mode: 'pct', payouts: [50, 30, 20], qualValue: 0 };
+  const DEFAULT_PAY = { buyin: 10, rebuy: 0, rebuys: 0, payouts: ['50%', '30%', '20%'], qualValue: 0 };
+
+  /* Paid places, 1st first: {pct} = share of what's left of the pot after the
+     fixed prizes, {gbp} = a fixed amount. "60%, 40%, £10" = 3rd gets £10, 1st
+     and 2nd split the rest 60/40. "buy-in" = the buy-in back. Old settings
+     (numbers plus mode 'pct'/'fixed') still read. */
+  function payPlaces(pay) {
+    return (pay.payouts || []).map(x => {
+      if (typeof x === 'number') return pay.mode === 'fixed' ? { gbp: x } : { pct: x };
+      const t = String(x).trim().toLowerCase();
+      if (/^(b|buy[\s-]?in|bi)$/.test(t)) return { gbp: +pay.buyin || 0 };
+      const num = parseFloat(t.replace(/[£%\s,]/g, ''));
+      if (!isFinite(num) || num < 0) return null;
+      return t.includes('£') ? { gbp: num } : t.includes('%') ? { pct: num } : pay.mode === 'fixed' ? { gbp: num } : { pct: num };
+    }).filter(Boolean);
+  }
+  /* What one player puts in on a night: buy-in plus their average rebuys. */
+  function costOf(pay) { return (+pay.buyin || 0) + (+pay.rebuy || 0) * (+pay.rebuys || 0); }
 
   /* Prize for each finishing place (index 0 = 1st) in a field of n. */
   function prizes(pay, n) {
-    const pot = Math.max(0, n * pay.buyin * (1 - (pay.rake || 0) / 100) + (pay.added || 0));
-    return pay.payouts.map(x => pay.mode === 'fixed' ? +x || 0 : pot * (+x || 0) / 100);
+    const pl = payPlaces(pay);
+    const pot = Math.max(0, n * costOf(pay));
+    const rest = Math.max(0, pot - pl.reduce((a, x) => a + (x.gbp || 0), 0));
+    const div = Math.max(100, pl.reduce((a, x) => a + (x.pct || 0), 0));
+    return pl.map(x => x.gbp != null ? x.gbp : rest * x.pct / div);
   }
 
   // ----------------------------------------------------------- simulation
@@ -473,13 +520,16 @@
     const prizeFor = n => { if (!prizeCache.has(n)) prizeCache.set(n, prizes(pay, n)); return prizeCache.get(n); };
     let nightsN = 0;
     for (const s of seasons) nightsN += s.length;
-    const posHist = new Float64Array(10);   // 1st..9th, 10th+
-    let qual = 0, seasonsSim = 0;
+    const posHist = new Float64Array(9);   // 1st..8th, 9th+ (everyone after 8th gets 10 points)
+    let qual = 0, seasonsSim = 0, cash = 0;
+    const cost = costOf(pay), ex = opt.exclude || null;
     const evDraw = [];
     const sc = new Float64Array(D.maxN + 2), taken = new Uint8Array(D.maxN + 2);
     const qpos = opt.qualifyPos || 3;
     for (let d = 0; d < opt.draws; d++) {
-      for (let l = 0; l < L; l++) th[l] = M.theta[ids[l]] + (opt.uncertainty ? M.sd[ids[l]] * gauss(rand) : 0);
+      // Excluded players (retired, etc.) are replaced by a typical player, so
+      // turnout and prize pools stay as they were.
+      for (let l = 0; l < L; l++) th[l] = ex && ex[ids[l]] ? 0 : M.theta[ids[l]] + (opt.uncertainty ? M.sd[ids[l]] * gauss(rand) : 0);
       const youTh = you.theta + (opt.uncertainty && you.sd ? you.sd * gauss(rand) : 0);
       let money = 0, qualD = 0;
       for (let sim = 0; sim < opt.sims; sim++) {
@@ -492,9 +542,10 @@
             sc[nt.n] = youTh + gumbel(rand);
             let pos = 1;
             for (let k = 0; k < nt.n; k++) if (sc[k] > sc[nt.n]) pos++;
-            posHist[Math.min(pos, 10) - 1]++;
-            const pr = prizeFor(n);
-            money += (pos <= pr.length ? pr[pos - 1] : 0) - pay.buyin;
+            posHist[Math.min(pos, 9) - 1]++;
+            const pr = prizeFor(n), prize = pos <= pr.length ? pr[pos - 1] : 0;
+            if (prize > 0) cash++;
+            money += prize - cost;
             // League points: top 8 by selection, the rest get 10.
             taken.fill(0, 0, n);
             for (let r = 0; r < Math.min(8, n); r++) {
@@ -531,7 +582,7 @@
     return {
       seasons: seasons.length, nights: nightsN, avgField: field / nightsN,
       pWin: dist[0], pTop3: dist[0] + dist[1] + dist[2], pFT: dist.slice(0, 8).reduce((a, b) => a + b, 0),
-      pQualify: qual / seasonsSim, dist,
+      pQualify: qual / seasonsSim, dist, pCash: cash / totalNights, paidPlaces: payPlaces(pay).length,
       ev: evDraw.reduce((a, b) => a + b, 0) / evDraw.length, evLo: pct(0.1), evHi: pct(0.9),
       firstSeason: seasons[0][0], lastSeason: seasons[seasons.length - 1][0],
     };
@@ -547,12 +598,16 @@
     const out = { totalNights: all.length, firstT: all[0].t, lastT, recentNights: recent.length,
       active: lastT >= D.tMax - 0.5 };
     if (!recent.length) return out;
-    let entries = 0, thSum = 0, trav = 0, newbies = 0;
+    let entries = 0, thSum = 0, pctSum = 0, trav = 0, newbies = 0;
+    const ex = opt.exclude || null, pct0 = M.pctOf ? M.pctOf(0) : 0.5;
     const firstSeen = new Map();
     for (const nt of all) for (const p of nt.p) if (!firstSeen.has(p)) firstSeen.set(p, nt.i);
     const linked = new Set();
     for (const nt of recent) for (const p of nt.p) {
-      entries++; thSum += M.theta[p];
+      entries++;
+      const out1 = ex && ex[p];
+      thSum += out1 ? 0 : M.theta[p];
+      pctSum += out1 ? pct0 : M.pct ? M.pct[p] : 0.5;
       if (D.traveller[p]) {
         trav++;
         for (const v of D.pVenues[p].keys()) if (v !== vi && D.pVenues[p].get(v) >= 3) linked.add(v);
@@ -561,6 +616,10 @@
     }
     out.avgField = entries / recent.length;
     out.fieldTheta = thSum / entries;
+    out.fieldPct = pctSum / entries;
+    const last6 = recent.filter(nt => nt.t >= D.tMax - 0.5);
+    out.avgField6m = last6.length ? last6.reduce((a, nt) => a + nt.n, 0) / last6.length : null;
+    out.nights6m = last6.length;
     out.travelShare = trav / entries;
     out.linkedPubs = linked.size;
     out.newPerNight = newbies / recent.length;
@@ -592,11 +651,31 @@
     out.topWinnerShare = winList.length ? winList[0] / recent.length : null;
     out.distinctWinners = winList.length;
 
-    // Regulars in the last year, strongest first.
-    const lastYear = new Map();
-    for (const nt of all) if (nt.t >= D.tMax - 1) for (const p of nt.p) lastYear.set(p, (lastYear.get(p) || 0) + 1);
-    out.regulars = [...lastYear].filter(([, k]) => k >= 5).map(([p, k]) => ({ p, nights: k }))
-      .sort((a, b) => M.theta[b.p] - M.theta[a.p]);
+    // Regulars: regMin+ nights here in the last regWeeks weeks, strongest
+    // first, with what they won or lost here over those weeks.
+    const regWeeks = opt.regWeeks || 26, regMin = opt.regMin || 10;
+    const since = D.tMax - regWeeks / 52 + 1e-9;
+    const win2 = all.filter(nt => nt.t >= since);
+    const per = new Map();
+    const pay = opt.pay || DEFAULT_PAY, cost = costOf(pay);
+    let allProfit = 0;
+    for (const nt of win2) {
+      const pr = prizes(pay, nt.n);
+      for (let k = 0; k < nt.n; k++) {
+        const p = nt.p[k], pts = nt.pts[k];
+        let r = per.get(p);
+        if (!r) { r = { p, nights: 0, top3: 0, wins: 0, profit: 0 }; per.set(p, r); }
+        const place = pts > 10 ? nt.pos[k] : 0;
+        const prize = place && place <= pr.length ? pr[place - 1] : 0;
+        r.nights++; r.top3 += pts >= 70; r.wins += pts === 100; r.profit += prize - cost;
+        allProfit += prize - cost;
+      }
+    }
+    out.regulars = [...per.values()].filter(r => r.nights >= regMin).sort((a, b) => M.theta[b.p] - M.theta[a.p]);
+    out.regWeeks = regWeeks; out.regMin = regMin; out.regNights = win2.length;
+    out.regProfit = out.regulars.reduce((a, r) => a + r.profit, 0);
+    out.otherProfit = allProfit - out.regProfit;
+    out.otherPlayers = per.size - out.regulars.length;
     return out;
   }
 
@@ -632,19 +711,19 @@
     const by = new Map();
     for (const i of D.venueNights[vi]) {
       const nt = D.nights[i];
-      if (!by.has(nt.y)) by.set(nt.y, { y: nt.y, nights: 0, entries: 0, th: 0, travel: 0 });
+      if (!by.has(nt.y)) by.set(nt.y, { y: nt.y, nights: 0, entries: 0, th: 0, pct: 0, travel: 0 });
       const r = by.get(nt.y);
       r.nights++;
-      for (const p of nt.p) { r.entries++; r.th += M.theta[p]; r.travel += D.traveller[p]; }
+      for (const p of nt.p) { r.entries++; r.th += M.theta[p]; r.pct += M.pct ? M.pct[p] : 0.5; r.travel += D.traveller[p]; }
     }
     return [...by.values()].map(r => ({ y: r.y, nights: r.nights, avgField: r.entries / r.nights,
-      fieldTheta: r.th / r.entries, travelShare: r.travel / r.entries }));
+      fieldTheta: r.th / r.entries, fieldPct: r.pct / r.entries, travelShare: r.travel / r.entries }));
   }
 
   // --------------------------------------------------------- player stats
   function playerStats(D, p, payFor) {
     const games = [];
-    let wins = 0, seconds = 0, thirds = 0, ft = 0, beat = 0, earn = 0, spend = 0, won = 0;
+    let wins = 0, seconds = 0, thirds = 0, ft = 0, beat = 0, earn = 0, spend = 0, won = 0, recentNights = 0;
     const opp = new Set();
     let oppTravel = 0, oppN = 0;
     for (let e = D.start[p]; e < D.start[p + 1]; e++) {
@@ -653,19 +732,36 @@
       if (pts >= 20) ft++;
       const b = beatShare(nt, k);
       beat += b;
-      const pay = payFor(nt.v), pr = prizes(pay, nt.n);
+      const pay = payFor(nt.v), pr = prizes(pay, nt.n), cost = costOf(pay);
       const place = pts > 10 ? nt.pos[k] : null;
       const prize = place && place <= pr.length && Number.isInteger(place) ? pr[place - 1] : 0;
-      earn += prize - pay.buyin; spend += pay.buyin; won += prize;
+      earn += prize - cost; spend += cost; won += prize;
+      if (nt.t >= D.tMax - 0.5) recentNights++;
       for (const q of nt.p) if (q !== p) { opp.add(q); oppN++; oppTravel += D.traveller[q]; }
       games.push({ night: nt.i, t: nt.t, v: nt.v, y: nt.y, s: nt.s, w: nt.w, n: nt.n, pts, pos: nt.pos[k], beat: b,
-        prize, profit: prize - pay.buyin, cum: earn });
+        prize, profit: prize - cost, cum: earn });
     }
     const n = games.length;
-    return { nights: n, wins, seconds, thirds, ft, beat: n ? beat / n : null, earnings: earn, spent: spend, won,
+    return { nights: n, wins, seconds, thirds, top3: wins + seconds + thirds, ft, recentNights, beat: n ? beat / n : null, earnings: earn, spent: spend, won,
       opponents: opp.size, oppTravelShare: oppN ? oppTravel / oppN : null, venues: D.pVenues[p],
       effVenues: D.effVenues[p], traveller: !!D.traveller[p], games,
       firstT: n ? games[0].t : null, lastT: n ? games[n - 1].t : null };
+  }
+
+  /* Estimated earnings of every player (prizes won minus buy-ins and
+     rebuys), plus wins / top-3 / top-8 counts, in one pass. */
+  function earningsAll(D, payFor) {
+    const profit = new Float64Array(D.P), wins = new Int32Array(D.P), top3 = new Int32Array(D.P), ft = new Int32Array(D.P);
+    for (const nt of D.nights) {
+      const pay = payFor(nt.v), pr = prizes(pay, nt.n), cost = costOf(pay);
+      for (let k = 0; k < nt.n; k++) {
+        const p = nt.p[k], pts = nt.pts[k];
+        const prize = pts > 10 && nt.pos[k] <= pr.length ? pr[nt.pos[k] - 1] : 0;
+        profit[p] += prize - cost;
+        wins[p] += pts === 100; top3[p] += pts >= 70; ft[p] += pts >= 20;
+      }
+    }
+    return { profit, wins, top3, ft };
   }
 
   /* For each opponent: nights together, times p finished above, below, level
@@ -695,7 +791,8 @@
   }
 
   const TP = { TOP_POINTS, ELO_PER_THETA, MODELS, MODEL, DEFAULT_PARAMS, DEFAULT_PAY, prepare, model, rawModel,
-    wengLin, runElo, runOpenSkill, calibrate, holdoutLL, holdoutStats, historyOf, elo, thetaFromElo, prizes,
+    wengLin, runElo, runOpenSkill, calibrate, holdoutLL, holdoutStats, historyOf, elo, thetaFromElo, prizes, payPlaces, costOf,
+    percentiles, earningsAll,
     simulateVenue, pickSeasons, venueStats, venueTrend, polarity, playerStats, headToHead, beatShare, nightsOf,
     yearLabel, whenLabel, miles, rng32, peek: key => _last.get(key) || null,
     clearCache: () => { _cache.clear(); _models.clear(); _last.clear(); } };

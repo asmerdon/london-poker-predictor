@@ -20,6 +20,8 @@ numbered, so one person has one number.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import hmac
 import json
 import re
 
@@ -67,7 +69,7 @@ def build() -> None:
                       [pidx[p] for p in g["person"]], [int(x) // 10 for x in g["points"]]])
     print(f"Exporting {len(games):,} nights, {len(nights):,} player-nights, {len(persons):,} people")
     _dump({"fields": ["venue", "year", "season", "week", "players", "points_div_10"],
-           "n_persons": len(persons), "nights": games}, "games.json")
+           "n_persons": len(persons), "keys": _keys(people, persons), "nights": games}, "games.json")
 
     _dump([{"id": int(r.venue_id), "name": r.name, "address": r.address, "town": r.town,
             "postcode": r.postcode, "lat": round(float(r.lat), 5), "lng": round(float(r.lng), 5),
@@ -108,6 +110,15 @@ def build() -> None:
                .loc[lambda d: d["player_name"].str.strip() != ""]
                .sort_values(["year_id", "season"]).groupby("person")["player_name"].last())
     crypto.write_names([_tidy(names.get(p, "")) for p in persons], config.DOCS / "players.enc.js")
+
+
+def _keys(people: pd.Series, persons) -> list[str]:
+    """A stable, anonymous key per person (so pins and exclusions saved in a
+    browser survive re-exports, which renumber people): a keyed hash of the
+    person's oldest Redtooth id. Without the password it can't be reversed."""
+    first = people.reset_index().groupby(people.name)["index"].min()
+    secret = (crypto.players_password() or "toothpick").encode()
+    return [hmac.new(secret, str(int(first[p])).encode(), hashlib.sha256).hexdigest()[:10] for p in persons]
 
 
 def _tidy(name: str) -> str:

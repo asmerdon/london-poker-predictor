@@ -95,10 +95,15 @@ For each pub, the last 4 seasons (6+ nights each) are replayed with the real
 attendance plus "you". Each draw samples every player's rating from its
 uncertainty; each night's order is Plackett-Luce (rating + Gumbel noise); the
 league table is totted up for the chance of qualifying. Expected £ a night =
-your share of the prizes minus the buy-in, using each pub's buy-in, payouts,
-house cut and added money (set on the pub page, saved in the browser,
-exportable; `docs/data/pub_settings.json` in the repo sets defaults for
-everyone).
+your share of the prizes minus the buy-in and rebuys, using each pub's buy-in,
+rebuys and paid places (each a % of the pot or a fixed £, e.g. `60%, 40%, £10`;
+set on the pub page, saved in the browser, exportable;
+`docs/data/pub_settings.json` in the repo sets defaults for everyone). Players
+left out of pub numbers (retired, by hand or "no games for N months") are
+replaced by a typical player so turnout and pots stay the same.
+
+Ratings are shown as percentiles of active players (10+ nights, played in the
+last 2 years), with the Elo-scale number underneath.
 
 ## Privacy
 
@@ -107,7 +112,8 @@ Player names never go into git readable. `export` writes them to
 PBKDF2-SHA256, 310k iterations) with the password in
 `.secrets/players_password` (gitignored) or `$PLAYERS_PASSWORD`. The app
 decrypts in the browser. Everything else in `docs/data/` uses anonymous player
-numbers.
+numbers, plus a stable key per player (a keyed hash of their oldest Redtooth
+id) so pins and exclusions saved in a browser survive re-exports.
 
 | File | In git? |
 |---|---|

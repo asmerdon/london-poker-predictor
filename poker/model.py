@@ -51,7 +51,7 @@ _EMAIL = re.compile(r"\S+@\S+")
 _TAG = re.compile(r"\((?:old|new|dup|duplicate|do not use|dnu|inactive|not used|\d+)\)", re.I)
 _MARK_DOUBLE = re.compile(r"^(?:[Zz]{2,}|[Xx]{2,})(?:[\s_.\-]+|(?=[A-Z]))")
 _MARK_SINGLE = re.compile(r"^[ZzXxYy][\s_.\-]+(?=\S+\s+\S)")      # needs 2+ words after it
-_MARK_GLUED = re.compile(r"^[ZX](?=[A-Z][a-z'])")                  # "ZDana", "XRobin"
+_MARK_GLUED = re.compile(r"^[ZXY](?=[A-Z][a-z'])")                 # "ZDana", "XRobin", "YDana"
 _MARK_PUNCT = re.compile(r"^[_.\-]+")
 
 
@@ -68,7 +68,12 @@ def clean_name(name: str) -> str:
             break
         s, marked = new.strip(), True
     if marked:   # "ZDana ZO'Sample": the marker is sometimes on the surname too
-        s = " ".join(re.sub(r"^[ZX](?=[A-Z])", "", t) if len(t) >= 2 else t for t in s.split())
+        s = " ".join(re.sub(r"^[ZXY](?=[A-Z])", "", t) if len(t) >= 2 else t for t in s.split())
+    else:        # "Zdana ZSample", "ZD. ZSample": a Z on every word, at least one glued to a capital
+        toks = s.split()
+        if len(toks) >= 2 and all(t[:1] == "Z" and len(t) >= 2 for t in toks) and \
+                any(re.match(r"Z[A-Z]", t) for t in toks):
+            s = " ".join(t[1:] for t in toks)
     return s
 
 
