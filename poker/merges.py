@@ -54,6 +54,14 @@ def load_groups(st: pd.DataFrame) -> list[tuple[list[int], int]]:
     return out
 
 
+def add_ids(ids: list[int], display: int) -> None:
+    """Merge exactly these Redtooth player ids, showing `display`'s name."""
+    secret = _secret()
+    data = _read()
+    data["groups"].append({"ids": sorted({id_hash(p, secret) for p in ids}), "display": id_hash(display, secret)})
+    MERGES_FILE.write_text(json.dumps(data, indent=1) + "\n")
+
+
 def add(names: list[str]) -> None:
     """Merge every account whose cleaned name is one of `names`; show the first."""
     st = pd.read_csv(config.PROCESSED / "standings.csv")
