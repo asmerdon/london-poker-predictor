@@ -122,7 +122,7 @@
           ${r ? `<div class="hero"><span class="v ${A.signCls(r.ev)}">${A.money(r.ev)}</span><span class="muted">a night</span></div>
             <div class="muted small">${range} (rating uncertainty${S.uncertainty ? '' : ' off'})</div>
             <div class="tiles" style="margin-top:12px">
-              ${tile('Top 3', A.pct(r.pTop3), 'of nights')}${tile('Cash', A.pct(r.pCash), `top ${r.paidPlaces} paid`)}${tile('Win', A.pct(r.pWin, 1), 'of nights')}
+              ${tile(`Cash (top ${r.paidPlaces})`, A.pct(r.pCash), 'of nights')}${r.paidPlaces !== 3 ? tile('Top 3', A.pct(r.pTop3), 'of nights') : ''}${tile('1st place', A.pct(r.pWin, 1), 'of nights')}
               ${tile('Final table', A.pct(r.pFT), 'top 8')}${tile('Qualify', A.pct(r.pQualify), 'season top 3')}
               ${tile('Players a night', st && st.avgField6m != null ? st.avgField6m.toFixed(1) : '–', 'last 6 months')}</div>
             <p class="small muted">As ${esc(you.label)}, model ${esc(TP.MODEL[S.model].short)}. Replays the last ${r.seasons} season${r.seasons > 1 ? 's' : ''}
@@ -182,10 +182,9 @@
       : st.regProfit > 0 ? 'Regulars are taking money off the occasional players: the regulars are the ones to beat.'
       : 'Regulars are losing money to the occasional players: the regulars are weak.';
     host.innerHTML = `<div class="netrow">
-        ${tile(`Regulars' net, last ${w}`, A.money(st.regProfit, true), `${regs.length} regulars, ${st.regNights} nights`, A.signCls(st.regProfit))}
-        ${tile('Everyone else', A.money(st.otherProfit, true), `${st.otherPlayers} occasional players`, A.signCls(st.otherProfit))}</div>
+        ${tile(`Regulars' net, last ${w}`, A.money(st.regProfit, true), `${regs.length} regulars, ${st.regNights} nights`, A.signCls(st.regProfit))}</div>
       <div class="small muted" style="margin-bottom:8px">${verdict} Estimated from places 1–8 and this pub's money settings.</div>
-      <div class="scroll"><table class="t"><tr><th>Player</th><th class="r">Percentile</th><th class="r">Nights</th><th class="r">Top 3</th><th class="r">Wins</th><th class="r">£ here</th><th class="r">Pubs</th><th></th></tr>
+      <div class="scroll"><table class="t"><tr><th>Player</th><th class="r">Percentile</th><th class="r">Nights</th><th class="r">Top 3</th><th class="r">1st</th><th class="r">£ here</th><th class="r">Pubs</th><th></th></tr>
       ${regs.map(x => {
         const out = A.isExcluded(x.p), manual = A.manualExcluded(x.p);
         return `<tr class="${out ? 'out' : ''}"><td>${A.playerLink(x.p)} ${tierPill(tierOf(x.p))}${out ? ' <span class="badge">left out</span>' : ''}</td><td class="r">${pctlCell(x.p)}</td>
@@ -218,7 +217,7 @@
     if (st.regularShare != null) add('Regulars’ share', A.pct(st.regularShare), levelTag(s => s.regularShare, st.regularShare), 'Seats taken by people who played at least half the nights of that season.');
     if (st.newPerNight != null) add('New faces a night', st.newPerNight.toFixed(1), levelTag(s => s.newPerNight, st.newPerNight), 'Players there for the first time.');
     add('Polarity', polarityText(st.polarity), levelTag(s => s.polarity, st.polarity), 'How much more players’ average finishes differ than luck alone would make them. ×1 = pure luck; high = the same people win and lose.');
-    if (st.topWinnerShare != null) add('Top winner’s share', `${A.pct(st.topWinnerShare)} of nights`, levelTag(s => s.topWinnerShare, st.topWinnerShare), `${st.distinctWinners} different winners in ${st.recentNights} nights.`);
+    if (st.topWinnerShare != null) add('Most 1sts by one player', `${A.pct(st.topWinnerShare)} of nights`, levelTag(s => s.topWinnerShare, st.topWinnerShare), `${st.distinctWinners} different players came 1st in ${st.recentNights} nights.`);
     add('Nights recorded', `${st.totalNights} since ${A.when(st.firstT)}`);
     add('Last game', A.ago(st.lastT));
     return rows.join('');
@@ -273,13 +272,13 @@
     const per = 40;
     const draw = () => {
       const slice = nightIdx.slice(page * per, (page + 1) * per);
-      host.innerHTML = `<div class="scroll"><table class="t"><tr><th>When</th><th class="r">Players</th><th>Winner</th><th class="hide-sm">2nd</th><th class="hide-sm">3rd</th><th class="r">Avg pctl</th></tr>
-        ${slice.map(i => {
-          const nt = A.D.nights[i];
+      host.innerHTML = `<div class="scroll"><table class="t"><tr><th>When</th><th class="r">Players</th><th>1st</th><th class="hide-sm">2nd</th><th class="hide-sm">3rd</th><th class="r">Avg pctl</th></tr>
+        ${slice.map((i, j) => {
+          const nt = A.D.nights[i], prev = j ? A.D.nights[slice[j - 1]] : null;
           let pc = 0;
           for (const p of nt.p) pc += A.M.pct[p];
           const who = k => nt.n > k && nt.pts[k] > 10 ? A.playerLink(nt.p[k]) : '–';
-          return `<tr class="click" data-night="${i}"><td class="nw">▸ ${TP.whenLabel(nt)}</td><td class="r">${nt.n}</td><td>${who(0)}</td><td class="hide-sm">${who(1)}</td><td class="hide-sm">${who(2)}</td><td class="r">${A.pctl(pc / nt.n)}</td></tr>`;
+          return `<tr class="click ${prev && prev.season !== nt.season ? 'newseason' : ''}" data-night="${i}"><td class="nw">▸ ${TP.whenLabel(nt)}</td><td class="r">${nt.n}</td><td>${who(0)}</td><td class="hide-sm">${who(1)}</td><td class="hide-sm">${who(2)}</td><td class="r">${A.pctl(pc / nt.n)}</td></tr>`;
         }).join('')}</table></div>
         <div class="pager">${pager(page, nightIdx.length, per)}</div>`;
     };
@@ -305,9 +304,9 @@
     { key: 'name', label: 'Pub', val: x => x.v.name.toLowerCase(), dir: 1 },
     { key: 'dist', label: 'Miles', val: x => x.dist, dir: 1, r: true, cond: () => !!S.loc },
     { key: 'ev', label: '£ a night', val: x => x.r && x.r.ev, dir: -1, r: true },
-    { key: 'pTop3', label: 'Top 3', val: x => x.r && x.r.pTop3, dir: -1, r: true },
     { key: 'pCash', label: 'Cash', val: x => x.r && x.r.pCash, dir: -1, r: true },
-    { key: 'pWin', label: 'Win', val: x => x.r && x.r.pWin, dir: -1, r: true },
+    { key: 'pTop3', label: 'Top 3', val: x => x.r && x.r.pTop3, dir: -1, r: true, cond: () => anyNot3 },
+    { key: 'pWin', label: '1st', val: x => x.r && x.r.pWin, dir: -1, r: true },
     { key: 'pFT', label: 'Top 8', val: x => x.r && x.r.pFT, dir: -1, r: true },
     { key: 'pQualify', label: 'Qualify', val: x => x.r && x.r.pQualify, dir: -1, r: true },
     { key: 'avgField', label: 'Players', val: x => x.st.avgField6m ?? x.st.avgField, dir: -1, r: true },
@@ -319,8 +318,10 @@
     { key: 'last', label: 'Last game', val: x => x.st.lastT, dir: -1 },
   ];
 
+  let anyNot3 = false;   // show a separate Top 3 column only if some pub doesn't pay exactly 3 places
   A.pages.pubs = el => {
     const pending = A.simsPending();
+    anyNot3 = A.D.venues.some((_, vi) => TP.payPlaces(A.payFor(vi)).length !== 3);
     let rows = A.visibleVenues();
     const allVals = A.D.venues.map((_, vi) => A.metric(vi, S.colourBy));
     const col = A.colourScale(allVals, A.COLOUR_BY[S.colourBy].better);
@@ -342,8 +343,8 @@
         case 'dist': return `<td class="r">${x.dist != null ? x.dist.toFixed(1) : '–'}</td>`;
         case 'ev': return `<td class="r"><b class="${r ? A.signCls(r.ev) : ''}">${r ? A.money(r.ev) : '–'}</b>${r ? `<div class="small muted nw">${A.money(r.evLo)} to ${A.money(r.evHi)}</div>` : ''}</td>`;
         case 'pWin': return `<td class="r">${r ? A.pct(r.pWin, 1) : '–'}</td>`;
-        case 'pTop3': return `<td class="r"><b>${r ? A.pct(r.pTop3) : '–'}</b></td>`;
-        case 'pCash': case 'pFT': case 'pQualify': return `<td class="r">${r ? A.pct(r[k]) : '–'}</td>`;
+        case 'pCash': return `<td class="r"><b>${r ? A.pct(r.pCash) : '–'}</b></td>`;
+        case 'pTop3': case 'pFT': case 'pQualify': return `<td class="r">${r ? A.pct(r[k]) : '–'}</td>`;
         case 'avgField': { const n = st.avgField6m ?? st.avgField; return `<td class="r">${n != null ? n.toFixed(1) : '–'}</td>`; }
         case 'field': return `<td class="r">${st.fieldPct != null ? A.pctl(st.fieldPct) : '–'}</td>`;
         case 'regNet': return `<td class="r ${st.regulars && st.regulars.length ? A.signCls(st.regProfit) : ''}">${st.regulars && st.regulars.length ? A.money(st.regProfit, true) : '–'}</td>`;
@@ -368,7 +369,7 @@
       <div class="card"><div class="scroll"><table class="t" id="pubtable"><tr><th class="r">#</th>
         ${cols.map(c => `<th class="sort ${c.r ? 'r' : ''}" data-k="${c.key}">${c.label}${arrow(c.key)}</th>`).join('')}</tr>
         ${rows.map((x, i) => `<tr><td class="r muted">${i + 1}</td>${cols.map(c => cell(c.key, x)).join('')}</tr>`).join('')}</table></div>
-        <div class="small muted" style="margin-top:8px">${rows.length} pubs. Click a column to sort. Top 3 / Cash / Win / Top 8: your chance each night. Players: a night, last 6 months.
+        <div class="small muted" style="margin-top:8px">${rows.length} pubs. Click a column to sort. Cash / 1st / Top 8: your chance each night (with 3 paid places, cash = top 3). Players: a night, last 6 months.
           Avg opp.: the typical opponent's percentile (higher = tougher). Regulars £: what the regulars won or lost there in the last ${weeksText(S.regulars.weeks)} (negative = weak regulars).
           Connected: seats taken by players who also play elsewhere. Polarity ×1 = results are pure luck.</div></div>`;
     $('#pubtable').addEventListener('click', e => {
@@ -406,7 +407,7 @@
         ${tile('Percentile', A.pctlOf(p), rk ? `rank ${rk.rank.toLocaleString()} of ${R.rows.length.toLocaleString()}` : 'unranked')}
         ${tile('Nights', ps.nights, `since ${A.when(ps.firstT)}`)}
         ${tile('Top 3', ps.top3, A.pct(ps.top3 / ps.nights) + ' of nights')}
-        ${tile('Wins', ps.wins, A.pct(ps.wins / ps.nights, 1) + ' of nights')}
+        ${tile('1st places', ps.wins, A.pct(ps.wins / ps.nights, 1) + ' of nights')}
         ${tile('Final tables', ps.ft, A.pct(ps.ft / ps.nights) + ' (top 8)')}
         ${tile('Est. earnings', A.money(ps.earnings, true), `${A.money(ps.earnings / ps.nights)} a night`, A.signCls(ps.earnings))}
         ${tile('Field beaten', A.pct(ps.beat), 'average share of players finished above')}
@@ -417,7 +418,7 @@
         <div class="card wide"><h3>Rating over time</h3><div class="muted small" id="histnote"></div><div id="c-rating"></div></div>
         <div class="card"><h3>Estimated earnings</h3><div id="c-earn"></div></div>
         <div class="card"><h3>Share of the field beaten</h3><div class="muted small">Each night (dots) and the average of the last 20 (line). 10-pointers count as finishing mid-way between 9th and last.</div><div id="c-beat"></div></div>
-        <div class="card"><h3>Pubs</h3><div class="scroll"><table class="t"><tr><th>Pub</th><th class="r">Nights</th><th class="r">Top 3</th><th class="r">Wins</th><th class="r">Top 8</th><th class="r">Est. £</th></tr>
+        <div class="card"><h3>Pubs</h3><div class="scroll"><table class="t"><tr><th>Pub</th><th class="r">Nights</th><th class="r">Top 3</th><th class="r">1st</th><th class="r">Top 8</th><th class="r">Est. £</th></tr>
           ${pubs.map(([v, n]) => {
             const g = ps.games.filter(x => x.v === v);
             const t3 = g.filter(x => x.pts >= 70).length, prof = g.reduce((a, x) => a + x.profit, 0);
@@ -425,8 +426,10 @@
               <td class="r">${g.filter(x => x.pts >= 20).length}</td><td class="r ${A.signCls(prof)}">${A.money(prof, true)}</td></tr>`;
           }).join('')}</table></div></div>
         <div class="card"><h3>Rating by model</h3><div id="bymodel"><button class="btn" id="allmodels">Compare across all models</button></div></div>
-        <div class="card wide"><h3>Head to head</h3><div class="row"><label>Met at least</label><input type="number" id="h2hmin" value="3" min="1" style="width:70px"><label>times</label>
-          <input type="text" id="h2hq" placeholder="Filter by name" style="flex:1;min-width:120px"></div><div id="h2h" style="margin-top:8px"></div></div>
+        <div class="card wide"><details class="fold" id="h2hbox"><summary><h3>Head to head</h3><span class="muted small" id="h2hsum"></span></summary>
+          <div class="row" style="margin-top:10px"><label>Played at least</label><input type="number" id="h2hmin" value="3" min="1" style="width:70px"><label>times</label>
+          <input type="text" id="h2hq" placeholder="Filter by name" style="flex:1;min-width:120px"></div><div id="h2h" style="margin-top:8px"></div>
+          <div class="hint">Net: times finished above minus times below. Avg net: that per game played (+1 = always above, −1 = always below). Est. £: money this player took off them (positive) or lost to them (negative): on each night they both played, the losers’ buy-ins pay the winners’ profits, split in proportion to what each winner won. Uses each pub’s money settings and places 1–8.</div></details></div>
         <div class="card wide"><h3>Every game</h3><div class="muted small">Click a game for the full result.</div><div id="games"></div></div>
       </div>`;
 
@@ -459,17 +462,35 @@
       }, 10);
     });
 
-    const h2h = TP.headToHead(A.D, p);
-    let sortKey = 'met';
+    const h2h = TP.headToHead(A.D, p, A.payFor);
+    const H2H_SORT = { pct: r => A.M.theta[r.q], met: r => r.met, beat: r => r.beat, lost: r => r.lost, level: r => r.level,
+      net: r => r.beat - r.lost, avg: r => (r.beat - r.lost) / r.met, money: r => r.money };
+    let sortKey = 'met', sortDir = -1, showAll = false;
+    {
+      const reg = h2h.filter(r => r.met >= 3);
+      const best = reg.reduce((a, r) => !a || r.money > a.money ? r : a, null), worst = reg.reduce((a, r) => !a || r.money < a.money ? r : a, null);
+      $('#h2hsum').innerHTML = ` · ${reg.length} opponents played 3+ times${best && best.money > 0 ? ` · took most off ${esc(A.name(best.q))} (${A.money(best.money, true)})` : ''}${worst && worst.money < 0 ? ` · lost most to ${esc(A.name(worst.q))} (${A.money(worst.money, true)})` : ''}`;
+    }
     const drawH2H = () => {
       const min = +$('#h2hmin').value || 1, q = $('#h2hq').value.trim().toLowerCase();
       const rows = h2h.filter(r => r.met >= min && (!q || A.name(r.q).toLowerCase().includes(q)));
-      rows.sort((a, b) => sortKey === 'net' ? (b.beat - b.lost) - (a.beat - a.lost) : sortKey === 'pct' ? A.M.theta[b.q] - A.M.theta[a.q] : b[sortKey] - a[sortKey]);
-      $('#h2h').innerHTML = `<div class="scroll"><table class="t"><tr><th>Opponent</th><th class="r sort" data-k="pct">Percentile</th><th class="r sort" data-k="met">Met</th><th class="r sort" data-k="beat">Finished above</th><th class="r sort" data-k="lost">Below</th><th class="r sort" data-k="level">Both 10 pts</th><th class="r sort" data-k="net">Net</th></tr>
-        ${rows.slice(0, 200).map(r => `<tr><td>${A.playerLink(r.q)} ${tierPill(tierOf(r.q))}</td><td class="r">${pctlCell(r.q)}</td><td class="r">${r.met}</td><td class="r">${r.beat}</td><td class="r">${r.lost}</td><td class="r">${r.level}</td><td class="r ${A.signCls(r.beat - r.lost)}">${r.beat - r.lost > 0 ? '+' : ''}${r.beat - r.lost}</td></tr>`).join('')}</table></div>
-        <div class="small muted">${rows.length} opponents${rows.length > 200 ? ' (first 200 shown)' : ''}. Click a column to sort.</div>`;
+      const f = H2H_SORT[sortKey];
+      rows.sort((a, b) => (f(a) - f(b)) * sortDir);
+      const n = showAll ? rows.length : Math.min(rows.length, 50);
+      const th = (k, label) => `<th class="r sort" data-k="${k}">${label}${sortKey === k ? (sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
+      const sgn = (x, d) => (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(d);
+      $('#h2h').innerHTML = `<div class="scroll"><table class="t"><tr><th>Opponent</th>${th('pct', 'Percentile')}${th('met', 'Times played')}${th('beat', 'Finished above')}${th('lost', 'Below')}${th('level', 'Both 10 pts')}${th('net', 'Net')}${th('avg', 'Avg net')}${th('money', 'Est. £')}</tr>
+        ${rows.slice(0, n).map(r => { const net = r.beat - r.lost; return `<tr><td>${A.playerLink(r.q)} ${tierPill(tierOf(r.q))}</td><td class="r">${pctlCell(r.q)}</td><td class="r">${r.met}</td><td class="r">${r.beat}</td><td class="r">${r.lost}</td><td class="r">${r.level}</td>
+          <td class="r ${A.signCls(net)}">${sgn(net, 0)}</td><td class="r ${A.signCls(net)}">${sgn(net / r.met, 2)}</td><td class="r ${A.signCls(r.money)}">${A.money(r.money, true)}</td></tr>`; }).join('')}</table></div>
+        <div class="row small muted" style="margin-top:6px">${rows.length} opponents${n < rows.length ? `, first ${n} shown.` : '.'} Click a column to sort.${n < rows.length ? ' <button class="btn" id="h2hall">Show all</button>' : ''}</div>`;
     };
-    $('#h2h').addEventListener('click', e => { const k = e.target.dataset.k; if (k) { sortKey = k; drawH2H(); } });
+    $('#h2h').addEventListener('click', e => {
+      if (e.target.id === 'h2hall') { showAll = true; drawH2H(); return; }
+      const k = e.target.closest('th')?.dataset.k;
+      if (!k) return;
+      if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = -1; }
+      drawH2H();
+    });
     $('#h2hmin').addEventListener('input', drawH2H);
     $('#h2hq').addEventListener('input', drawH2H);
     drawH2H();
@@ -479,7 +500,7 @@
     const per = 50;
     const drawGames = () => {
       $('#games').innerHTML = `<div class="scroll"><table class="t"><tr><th>When</th><th>Pub</th><th class="r">Players</th><th>Finish</th><th class="r">Points</th><th class="r">Profit</th></tr>
-        ${games.slice(page * per, (page + 1) * per).map(g => `<tr class="click" data-night="${g.night}"><td class="nw">▸ ${A.when(g.t)} W${g.w}</td><td>${A.pubLink(g.v)}</td><td class="r">${g.n}</td><td>${place(g.pos, g.n, g.pts)}</td><td class="r">${g.pts}</td><td class="r ${A.signCls(g.profit)}">${A.money(g.profit, true)}</td></tr>`).join('')}</table></div>
+        ${games.slice(page * per, (page + 1) * per).map((g, j, arr) => `<tr class="click ${j && (arr[j - 1].y !== g.y || arr[j - 1].s !== g.s) ? 'newseason' : ''}" data-night="${g.night}"><td class="nw">▸ ${A.when(g.t)} W${g.w}</td><td>${A.pubLink(g.v)}</td><td class="r">${g.n}</td><td>${place(g.pos, g.n, g.pts)}</td><td class="r">${g.pts}</td><td class="r ${A.signCls(g.profit)}">${A.money(g.profit, true)}</td></tr>`).join('')}</table></div>
         <div class="pager">${pager(page, games.length, per)}</div>`;
     };
     $('#games').addEventListener('click', e => { if (e.target.dataset.page != null) { page = +e.target.dataset.page; drawGames(); } });
@@ -498,7 +519,7 @@
     { key: 'n', label: 'Nights', r: true, dir: -1, val: r => r.n },
     { key: 'pubs', label: 'Pubs', r: true, dir: -1, val: r => A.D.pVenues[r.p].size },
     { key: 'top3', label: 'Top 3', r: true, dir: -1, val: r => A.earnings().top3[r.p] / r.n },
-    { key: 'wins', label: 'Wins', r: true, dir: -1, val: r => A.earnings().wins[r.p] },
+    { key: 'wins', label: '1sts', r: true, dir: -1, val: r => A.earnings().wins[r.p] },
     { key: 'ft', label: 'Top 8', r: true, dir: -1, val: r => A.earnings().ft[r.p] / r.n },
     { key: 'earn', label: 'Est. £', r: true, dir: -1, val: r => A.earnings().profit[r.p] },
     { key: 'earnN', label: '£ a night', r: true, dir: -1, val: r => A.earnings().profit[r.p] / r.n },
@@ -577,6 +598,8 @@
       <div class="head"><div><h2>Settings</h2><div class="muted">Everything is saved in this browser. <a href="#" id="resetall">Reset everything</a></div></div></div>
       <div class="grid">
         <div class="card"><h3>Default money settings</h3><div class="muted small">Used for every pub you haven't set up on its own page.</div><div id="defpay" style="margin-top:10px"></div></div>
+        <div class="card"><h3>Display</h3>
+          <label style="display:block"><input type="checkbox" id="suffix" ${S.pctlSuffix ? 'checked' : ''}> Show percentiles with a suffix (23rd); untick for plain numbers (23)</label></div>
         <div class="card"><h3>Regulars</h3>
           <div class="muted small">Who counts as a regular on the pub pages.</div>
           <div class="formgrid" style="margin-top:10px">
@@ -593,7 +616,7 @@
             : '<p class="small muted">Nobody left out by hand. Use “leave out” on a pub’s regulars or a player’s page.</p>'}</div></div>
         <div class="card wide"><h3>Rating model</h3>
           <div class="muted small">Which way of rating players drives the map, the pub pages and the rankings. Every model is put on the same scale (fitted to predict the last 12 months of results), so they can be compared and blended.</div>
-          <div class="scroll" style="margin-top:10px"><table class="t" id="models"><tr><th></th><th>Model</th><th class="r">Prediction score</th><th class="r">Favourite wins</th><th class="r">Favourite top 3</th></tr>
+          <div class="scroll" style="margin-top:10px"><table class="t" id="models"><tr><th></th><th>Model</th><th class="r">Prediction score</th><th class="r">Favourite 1st</th><th class="r">Favourite top 3</th></tr>
           ${evals.map(([x, M]) => `<tr class="click" data-key="${x.key}"><td><input type="radio" name="model" ${x.key === S.model ? 'checked' : ''}></td><td><b>${esc(x.label)}</b><div class="small muted">${esc(x.about)}</div></td>
             ${M ? `<td class="r">${score(M)}</td><td class="r">${A.pct(M.eval.fav, 1)}</td><td class="r">${A.pct(M.eval.fav3, 1)}</td>` : '<td class="r muted" colspan="3">not run yet</td>'}</tr>`).join('')}</table></div>
           <div class="row" style="margin-top:10px"><button class="btn" id="runall">Score all models</button><span class="small muted">Prediction score: how much better than guessing the model predicts each place in the top 8, on the last 12 months of results it wasn't fitted on (Plackett–Luce log-likelihood, % gain over “everyone equal”). Chance: a random player wins ${A.pct(A.M.eval.chance, 1)} and makes the top 3 ${A.pct(A.M.eval.chance3, 1)} of the time.</span></div></div>
@@ -629,6 +652,7 @@
       try { localStorage.removeItem('toothpick-settings'); } catch (err) { /* ignore */ }
       location.reload();
     });
+    $('#suffix').addEventListener('change', e => { S.pctlSuffix = e.target.checked; A.save(); A.renderPins(); A.route(); });
     $('#saveregs').addEventListener('click', () => {
       S.regulars = { minNights: Math.max(1, +$('#regmin').value || 10), weeks: Math.max(1, +$('#regweeks').value || 26) };
       busy(() => A.refresh({ model: false }));
@@ -711,7 +735,7 @@
       <p>Every model rates each player from who they finished above and below, so beating strong players counts for more than beating weak ones, and a player who only ever plays the same few locals can’t build up an inflated rating: their rating is only as certain as the links between their pub and the rest of London (players who play at more than one pub). Each pub page shows this as <b>connectedness</b>.</p>
       <p>Ratings are shown mainly as a <b>percentile</b>: the share of active players (10+ nights, played in the last 2 years; ${M.poolSize.toLocaleString()} people) rated below. 90th = better than 90% of them. Underneath is an Elo-style rating (1500 = a typical opponent; +100 = finishing ahead of an average opponent 64% of the time). Most players are within ±150 of 1500, because a single night is mostly luck, which is why the percentile is easier to read.</p>
       <p>The default model (Plackett–Luce) treats a night as repeatedly picking “who finishes next” from the players still in, with stronger players more likely to be picked. Nights fade with age (half weight after 2 years), and players with few nights are pulled toward average. Each rating comes with an uncertainty (± one standard deviation); the rankings can rank by rating minus 1 or 2 standard deviations, so unproven players don’t top the table on a lucky run.</p>
-      <p>There are ${TP.MODELS.length} models to choose from in <a href="#/model">Settings</a>, each scored on the last 12 months of results it wasn’t fitted on. The highest-rated player at the table wins ${A.pct(M.eval.fav, 1)} of the time against ${A.pct(M.eval.chance, 1)} for a random player. The edge is real but small, which is why the money estimates come with ranges.</p>
+      <p>There are ${TP.MODELS.length} models to choose from in <a href="#/model">Settings</a>, each scored on the last 12 months of results it wasn’t fitted on. The highest-rated player at the table comes 1st ${A.pct(M.eval.fav, 1)} of the time against ${A.pct(M.eval.chance, 1)} for a random player. The edge is real but small, which is why the money estimates come with ranges.</p>
       <h3>Expected £ a night</h3>
       <p>For each pub Toothpick replays its last few seasons night by night with the people who actually turned up, adds you at your chosen standard, and plays each night out thousands of times. Each run draws every player's rating from its uncertainty. Your prizes minus your buy-in (and rebuys), averaged over nights, is the <b>expected £ a night</b>; the 80% range shows how sure that is. The same runs give your chance to <b>win</b>, make the <b>top 3</b>, <b>cash</b> (finish in a paid place) and make the final table.</p>
       <p>Money settings: buy-in, rebuys (average number per player, which go into the pot) and the paid places, each either a % of the pot or a fixed £ amount (e.g. “60%, 40%, £10” when 3rd gets their buy-in back). Set the defaults in <a href="#/model">Settings</a> and each pub’s own on its page. An average player breaks even when the whole pot is paid out; a good player makes most at pubs with weak fields, which is what the map shows.</p>

@@ -5,6 +5,7 @@
     python -m poker results    # night-by-night results  -> data/processed/results.csv
     python -m poker export     # data for the web app    -> docs/data/*.json, docs/players.enc.js
     python -m poker all        # everything, in order
+    python -m poker merge "Right Name" "Wrong Name"   # merge accounts the name matching misses
 """
 from __future__ import annotations
 
@@ -55,6 +56,12 @@ def cmd_export(args):
     build()
 
 
+def cmd_merge(args):
+    from .merges import add
+
+    add(args.names)
+
+
 def main():
     p = argparse.ArgumentParser(prog="poker")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -65,6 +72,9 @@ def main():
     s.set_defaults(fn=cmd_scrape)
     sub.add_parser("results").set_defaults(fn=cmd_results)
     sub.add_parser("export").set_defaults(fn=cmd_export)
+    m = sub.add_parser("merge", help="merge players the name matching misses; first name is shown")
+    m.add_argument("names", nargs="+")
+    m.set_defaults(fn=cmd_merge)
 
     def everything(a):
         a.limit, a.years = None, None

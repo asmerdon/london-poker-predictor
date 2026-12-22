@@ -105,6 +105,18 @@ replaced by a typical player so turnout and pots stay the same.
 Ratings are shown as percentiles of active players (10+ nights, played in the
 last 2 years), with the Elo-scale number underneath.
 
+## Manual merges
+
+Name matching misses typos in one pub's spelling ("Dana" vs "Dena"). Merge
+them by hand, first name = the one to show:
+
+```bash
+python -m poker merge "Right Name" "Wrong Name"
+python -m poker export
+```
+
+`poker/merges.json` stores only keyed hashes of the Redtooth ids, no names.
+
 ## Privacy
 
 Player names never go into git readable. `export` writes them to

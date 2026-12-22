@@ -102,6 +102,22 @@ test('pub stats, polarity and head-to-head', () => {
   D.batch = { variants: { pl_hl2: { sd: new Array(60).fill(0.2) } } };
   const M = TP.model(D, 'elo', JSON.parse(JSON.stringify(TP.DEFAULT_PARAMS)));
   const st = TP.venueStats(D, M, 0, { windowYears: 2, regMin: 3, regWeeks: 52 });
+
+test('head-to-head money adds up to each player profit', () => {
+  const { games, venues } = synthetic();
+  const D = TP.prepare(games, venues, null);
+  const payFor = () => ({ buyin: 10, payouts: ['50%', '30%', '20%'] });
+  const p = D.nights[0].p[0];
+  const h = TP.headToHead(D, p, payFor);
+  // Whole pot paid out, so money taken off everyone else = p's total profit.
+  const total = h.reduce((a, r) => a + r.money, 0);
+  const ps = TP.playerStats(D, p, payFor);
+  close(total, ps.earnings, 1e-6, 'sum of transfers = earnings');
+  // Pairwise transfers are antisymmetric.
+  const q = h[0].q, back = TP.headToHead(D, q, payFor).find(r => r.q === p);
+  close(h[0].money, -back.money, 1e-9, 'p→q = −(q→p)');
+});
+
   assert.ok(st.avgField > 10 && st.avgField < 20);
   assert.ok(st.fieldPct > 0 && st.fieldPct < 1, 'field percentile');
   assert.ok(st.regulars.length > 0 && st.regulars.every(r => r.nights >= 3), 'regulars follow the rule');

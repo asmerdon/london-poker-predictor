@@ -93,7 +93,7 @@ def _miles(lat1, lng1, lat2, lng2):
 
 
 def link_people(st: pd.DataFrame, venues: pd.DataFrame, results: pd.DataFrame | None = None,
-                max_miles: float = LINK_MAX_MILES) -> pd.Series:
+                max_miles: float = LINK_MAX_MILES, groups: list | None = None) -> pd.Series:
     """Map player_id -> person id.
 
     Redtooth player ids are per venue: the same person gets a new id at each
@@ -105,7 +105,8 @@ def link_people(st: pd.DataFrame, venues: pd.DataFrame, results: pd.DataFrame | 
     different full names in the data) links at any distance. Every
     name an id has had counts. With `results`, two ids are never merged if
     they played the same night at the same pub: they must be different people.
-    Unlinkable names (single word, initials) stay alone.
+    Unlinkable names (single word, initials) stay alone. `groups` are manual
+    merges (lists of player ids, see merges.py), applied first.
     """
     names = st.drop_duplicates(["player_id", "player_name"])[["player_id", "player_name", "venue_id"]].copy()
     names["key"] = names["player_name"].map(_norm_name)
@@ -131,6 +132,13 @@ def link_people(st: pd.DataFrame, venues: pd.DataFrame, results: pd.DataFrame | 
             ra, rb = rb, ra
         parent[rb] = ra
         nights[ra] |= nights.pop(rb)
+
+    for ids, _ in groups or []:
+        for other in ids[1:]:
+            if ids[0] in parent and other in parent:
+                if nights[find(ids[0])] & nights[find(other)]:
+                    print(f"  manual merge skipped: ids {ids[0]} and {other} played the same night")
+                union(ids[0], other)
 
     keyed = names[names["key"] != ""]
     parts = keyed.drop_duplicates("key")["key"].str.split()

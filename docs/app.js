@@ -13,8 +13,7 @@
   ];
   const COLOUR_BY = {
     ev: { label: 'Expected £ per night', better: 1 },
-    pWin: { label: 'Chance of winning a night', better: 1 },
-    pTop3: { label: 'Chance of a top-3 finish', better: 1 },
+    pWin: { label: 'Chance of 1st place on a night', better: 1 },
     pCash: { label: 'Chance of cashing (a paid place)', better: 1 },
     pFT: { label: 'Chance of the final table (top 8)', better: 1 },
     pQualify: { label: 'Chance of qualifying (season top 3)', better: 1 },
@@ -36,6 +35,7 @@
     excluded: [],          // player keys left out of pub calculations
     retiredMonths: 0,      // also leave out anyone who hasn't played anywhere for this long (0 = off)
     pins: [],              // [{t: 'pub', id} | {t: 'player', key}]
+    pctlSuffix: true,      // percentiles as "23rd" (true) or "23"
   };
   function load(key, fallback) {
     try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch (e) { return fallback; }
@@ -48,6 +48,7 @@
     return out;
   }
   const S = merge(DEFAULTS, load('toothpick-settings', {}));
+  if (S.colourBy === 'pTop3') S.colourBy = 'pCash';   // top 3 = cash with the usual 3 paid places
 
   let pubLocal = load('toothpick-pubs', {});
   let pubRepo = {};
@@ -91,11 +92,15 @@
   // ---------------------------------------------------------- formatting
   const gbp = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP', minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const gbp0 = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP', maximumFractionDigits: 0 });
-  A.money = (x, whole) => x == null || isNaN(x) ? '–' : (x > 0 ? '+' : x < 0 ? '−' : '') + (whole ? gbp0 : gbp).format(Math.abs(x));
+  A.money = (x, whole) => {
+    if (x == null || isNaN(x)) return '–';
+    const r = whole ? Math.round(x) : Math.round(x * 100) / 100;   // no "−£0"
+    return (r > 0 ? '+' : r < 0 ? '−' : '') + (whole ? gbp0 : gbp).format(Math.abs(r));
+  };
   A.pct = (x, d = 0) => x == null || isNaN(x) ? '–' : (100 * x).toFixed(d) + '%';
   A.ord = n => { const m = n % 100; return n + (m >= 11 && m <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'); };
   /* Percentile as an ordinal: 0.973 -> "97th". */
-  A.pctl = x => x == null || isNaN(x) ? '–' : A.ord(Math.min(99, Math.max(1, Math.floor(100 * x))));
+  A.pctl = x => { if (x == null || isNaN(x)) return '–'; const n = Math.min(99, Math.max(1, Math.floor(100 * x))); return S.pctlSuffix ? A.ord(n) : String(n); };
   A.pctlOf = p => A.pctl(A.M.pct[p]);
   A.payoutText = pay => TP.payPlaces(pay).map(x => x.gbp != null ? '£' + +x.gbp.toFixed(2) : +x.pct.toFixed(2) + '%').join(', ');
   A.eloOf = th => Math.round(TP.elo(th));
@@ -366,7 +371,7 @@
     return A.pct(x, key === 'pWin' ? 1 : 0);
   }
   /* Caption under a pub's headline number, so a bare % or number says what it is. */
-  const METRIC_CAPTION = { ev: 'a night', pWin: 'to win', pTop3: 'to make top 3', pCash: 'to cash', pFT: 'to make top 8',
+  const METRIC_CAPTION = { ev: 'a night', pWin: '1st place', pTop3: 'to make top 3', pCash: 'to cash', pFT: 'to make top 8',
     pQualify: 'to qualify', field: 'pctl opponent' };
   A.metricCaption = key => METRIC_CAPTION[key] || '';
   A.metricText = metricText;
@@ -387,13 +392,10 @@
     ul.innerHTML = list.map(({ vi, v, st, r, dist, m }) => {
       const limited = r && r.nights < 20;
       const sub = [v.town, v.night, dist != null ? dist.toFixed(1) + ' mi' : null].filter(Boolean).join(' · ');
-      // With 3 paid places "to cash" and "top 3" are the same number: say it once.
-      const cash3 = r && r.paidPlaces === 3;
-      const cashTxt = r ? (cash3 ? `${A.pct(r.pTop3)} top 3 (cash)` : `${A.pct(r.pCash)} to cash · ${A.pct(r.pTop3)} top 3`) : '';
       const second = !r ? 'not enough recent data'
-        : S.colourBy === 'ev' ? `${cashTxt} · ${A.pct(r.pWin)} win`
-        : S.colourBy === 'pTop3' || S.colourBy === 'pCash' ? `${A.money(r.ev)} a night${cash3 ? '' : ` · ${A.pct(S.colourBy === 'pTop3' ? r.pCash : r.pTop3)} ${S.colourBy === 'pTop3' ? 'to cash' : 'top 3'}`}`
-        : `${A.money(r.ev)} a night · ${A.pct(r.pTop3)} top 3`;
+        : S.colourBy === 'ev' ? `${A.pct(r.pCash)} cash · ${A.pct(r.pWin)} 1st`
+        : S.colourBy === 'pCash' ? `${A.money(r.ev)} a night · ${A.pct(r.pWin)} 1st`
+        : `${A.money(r.ev)} a night · ${A.pct(r.pCash)} cash`;
       return `<li class="pub ${vi === selected ? 'sel' : ''}" data-vi="${vi}">
         <span class="dot" style="background:${col(allVals[vi])}"></span>
         <div><div class="nm">${esc(v.name)}${!st.active ? '<span class="badge">inactive</span>' : ''}${limited ? '<span class="badge warn">limited data</span>' : ''}</div>
@@ -408,7 +410,7 @@
     const v = A.D.venues[vi], r = A.sims.get(vi), st = A.stat(vi), fr = A.fieldRank(vi);
     const rows = r ? [
       ['Expected £ a night', `<span class="${A.signCls(r.ev)}">${A.money(r.ev)}</span>`],
-      ['Top 3', A.pct(r.pTop3)], ['Cash (top ' + r.paidPlaces + ')', A.pct(r.pCash)], ['Win', A.pct(r.pWin, 1)],
+      ['Cash (top ' + r.paidPlaces + ')', A.pct(r.pCash)], ...(r.paidPlaces !== 3 ? [['Top 3', A.pct(r.pTop3)]] : []), ['1st place', A.pct(r.pWin, 1)],
       ['Final table (top 8)', A.pct(r.pFT)], ['Qualify (season top 3)', A.pct(r.pQualify)],
     ] : [['Recent data', 'not enough']];
     if (st && st.avgField6m != null) rows.push(['Players a night', `${st.avgField6m.toFixed(1)} <span class="muted small">(6 mo)</span>`]);

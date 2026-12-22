@@ -253,3 +253,11 @@ table.t tr.sub > td { padding: 0; background: var(--panel-2); }
 .xbtn:hover { color: var(--bad); }
 tr.out td { opacity: .5; }
 .mapctl .chip.on { background: var(--accent); color: var(--accent-ink); }
+
+/* a new season starts on this row */
+table.t tr.newseason > td { border-top: 2px solid color-mix(in srgb, var(--ink-3) 55%, transparent); }
+details.fold > summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary h3 { margin: 0; }
+details.fold > summary::before { content: '▸'; color: var(--ink-3); width: 12px; }
+details.fold[open] > summary::before { content: '▾'; }

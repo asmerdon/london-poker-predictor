@@ -28,7 +28,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import config, crypto
+from . import config, crypto, merges
 from . import ratings as rt
 from .model import clean_name, link_people
 
@@ -52,7 +52,8 @@ def build() -> None:
     st = pd.read_csv(config.PROCESSED / "standings.csv")
     venues = pd.read_csv(config.PROCESSED / "venues.csv")
     results = pd.read_csv(config.PROCESSED / "results.csv")
-    people = link_people(st, venues, results)
+    groups = merges.load_groups(st)
+    people = link_people(st, venues, results, groups=groups)
     nights = rt.build_nights(results, people)
     nights = nights[nights["venue_id"].isin(venues["venue_id"])]
 
@@ -109,6 +110,10 @@ def build() -> None:
     names = (st.assign(person=st["player_id"].map(people), player_name=st["player_name"].map(clean_name))
                .loc[lambda d: d["player_name"].str.strip() != ""]
                .sort_values(["year_id", "season"]).groupby("person")["player_name"].last())
+    for _, display in groups:   # manual merges: show the name chosen
+        shown = st.loc[st["player_id"] == display].sort_values(["year_id", "season"])["player_name"]
+        if len(shown):
+            names[people[display]] = clean_name(shown.iloc[-1])
     crypto.write_names([_tidy(names.get(p, "")) for p in persons], config.DOCS / "players.enc.js")
 
 

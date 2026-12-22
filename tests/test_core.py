@@ -82,6 +82,13 @@ class Linking(unittest.TestCase):
         self.assertNotEqual(people[1], people[2])
 
 
+    def test_manual_groups_merge_different_spellings(self):
+        st = pd.DataFrame({"player_id": [1, 2], "player_name": ["Quill Zephyrine", "Quill Zephyrina"], "venue_id": [10, 30]})
+        self.assertNotEqual(model.link_people(st, self.VENUES)[1], model.link_people(st, self.VENUES)[2])
+        people = model.link_people(st, self.VENUES, groups=[([1, 2], 1)])
+        self.assertEqual(people[1], people[2])
+
+
 class CleanName(unittest.TestCase):
     def test_strips_admin_markers(self):
         cases = {

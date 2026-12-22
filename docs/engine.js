@@ -765,18 +765,36 @@
   }
 
   /* For each opponent: nights together, times p finished above, below, level
-     (level = both on 10 points: order unknown). */
-  function headToHead(D, p) {
+     (level = both on 10 points: order unknown), and the estimated £ that
+     moved between them. On a night, the winners' profit is paid for by the
+     losers' buy-ins: each loser's loss is split across the winners in
+     proportion to what each won, so money(q) = what p took off q minus what q
+     took off p, summed over their nights together. */
+  function headToHead(D, p, payFor) {
     const m = new Map();
+    const profit = new Float64Array(D.maxN + 1);
     for (let e = D.start[p]; e < D.start[p + 1]; e++) {
       const nt = D.nights[D.eNight[e]], k = D.eK[e];
+      let gains = 0;
+      if (payFor) {
+        const pay = payFor(nt.v), pr = prizes(pay, nt.n), cost = costOf(pay);
+        for (let j = 0; j < nt.n; j++) {
+          const pos = nt.pos[j];
+          profit[j] = (nt.pts[j] > 10 && pos <= pr.length ? pr[pos - 1] : 0) - cost;
+          if (profit[j] > 0) gains += profit[j];
+        }
+      }
       for (let j = 0; j < nt.n; j++) {
         if (j === k) continue;
         const q = nt.p[j];
         let r = m.get(q);
-        if (!r) { r = { q, met: 0, beat: 0, lost: 0, level: 0 }; m.set(q, r); }
+        if (!r) { r = { q, met: 0, beat: 0, lost: 0, level: 0, money: 0 }; m.set(q, r); }
         r.met++;
         if (nt.pts[k] > nt.pts[j]) r.beat++; else if (nt.pts[k] < nt.pts[j]) r.lost++; else r.level++;
+        if (gains > 0) {
+          if (profit[k] > 0 && profit[j] < 0) r.money += -profit[j] * profit[k] / gains;
+          else if (profit[k] < 0 && profit[j] > 0) r.money -= -profit[k] * profit[j] / gains;
+        }
       }
     }
     return [...m.values()];
