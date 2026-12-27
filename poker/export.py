@@ -11,6 +11,7 @@ parts that are slow or need the raw data:
                 recency settings, with uncertainty, plus the same fits made
                 without the final year so the app can score them on it.
   meta.json     counts and dates.
+  (games.json also lists London regional final wins: finals.py.)
   ../players.enc.js  player names, encrypted with a password (see crypto.py).
 
 Players are linked by cleaned name (model.link_people: same pub, or pubs within
@@ -28,7 +29,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import config, crypto, merges
+from . import config, crypto, finals, merges
 from . import ratings as rt
 from .model import clean_name, link_people
 
@@ -46,6 +47,18 @@ def _dump(obj, name: str) -> None:
 
 def _r(a, nd=3):
     return [round(float(x), nd) for x in a]
+
+
+def _finals(st, venues, people, pidx) -> list:
+    """London regional final wins: [player, year, season, 'London One'] (see finals.py)."""
+    path = config.PROCESSED / "finals.csv"
+    if not path.exists():
+        print("  no finals.csv (run: python -m poker finals)")
+        return []
+    df = finals.match(pd.read_csv(path).fillna(""), st, venues, people)
+    df = df[df["person"].isin(pidx)]
+    print(f"  {len(df)} London regional final wins matched to players")
+    return [[pidx[r.person], int(r.year_id), int(r.season), r.region] for r in df.itertuples()]
 
 
 def build() -> None:
@@ -70,7 +83,8 @@ def build() -> None:
                       [pidx[p] for p in g["person"]], [int(x) // 10 for x in g["points"]]])
     print(f"Exporting {len(games):,} nights, {len(nights):,} player-nights, {len(persons):,} people")
     _dump({"fields": ["venue", "year", "season", "week", "players", "points_div_10"],
-           "n_persons": len(persons), "keys": _keys(people, persons), "nights": games}, "games.json")
+           "n_persons": len(persons), "keys": _keys(people, persons), "nights": games,
+           "finals": _finals(st, venues, people, pidx)}, "games.json")
 
     _dump([{"id": int(r.venue_id), "name": r.name, "address": r.address, "town": r.town,
             "postcode": r.postcode, "lat": round(float(r.lat), 5), "lng": round(float(r.lng), 5),

@@ -42,6 +42,30 @@ class Client:
         )
         self.network_calls = 0
 
+    def get(self, path: str, cache_key: str, refresh: bool = False) -> str | None:
+        """GET a page and return its text (None on 404), using the disk cache."""
+        cache_file = self.cache_dir / f"{cache_key}.txt"
+        if cache_file.exists() and not refresh:
+            return cache_file.read_text(encoding="utf-8")
+        last_error = None
+        for attempt in range(5):
+            self.limiter.wait()
+            try:
+                resp = self.http.get(path, headers={"X-Requested-With": ""})
+                self.network_calls += 1
+                if resp.status_code == 404:
+                    return None
+                if resp.status_code in (429, 500, 502, 503, 504):
+                    raise httpx.HTTPStatusError(f"HTTP {resp.status_code}", request=resp.request, response=resp)
+                resp.raise_for_status()
+                cache_file.parent.mkdir(parents=True, exist_ok=True)
+                cache_file.write_text(resp.text, encoding="utf-8")
+                return resp.text
+            except (httpx.TransportError, httpx.HTTPStatusError) as exc:
+                last_error = exc
+                time.sleep(2 ** attempt)
+        raise RuntimeError(f"GET {path} failed after retries: {last_error}")
+
     def post(self, path: str, data: dict, cache_key: str | None = None, refresh: bool = False) -> str:
         """POST form data and return the body text, using the disk cache."""
         if cache_key is None:

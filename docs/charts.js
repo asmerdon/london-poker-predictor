@@ -31,14 +31,16 @@
   }
   function hideTip() { tip().style.display = 'none'; }
 
-  /* opts: {line:[{x,y,lo?,hi?,tip?}], dots:[{x,y}], xFmt, yFmt, height, zero, yMin, yMax} */
+  /* opts: {line:[{x,y,lo?,hi?,tip?}], dots:[{x,y}], marks:[{x,tip}], xFmt, yFmt, height, zero, yMin, yMax}
+     marks: flagged vertical lines (e.g. a regional final win), with their own tooltip. */
   function line(host, opts) {
     host.innerHTML = '';
     host.classList.add('chart');
     const W = Math.max(260, host.clientWidth || 600), H = opts.height || 180;
-    const m = { l: 46, r: 12, t: 10, b: 24 };
+    const m = { l: 46, r: 12, t: opts.marks && opts.marks.length ? 18 : 10, b: 24 };
     const pts = opts.line || [], dots = opts.dots || [];
-    const xs = pts.map(p => p.x).concat(dots.map(p => p.x));
+    const marks = opts.marks || [];
+    const xs = pts.map(p => p.x).concat(dots.map(p => p.x), marks.map(p => p.x));
     const ys = pts.flatMap(p => [p.y, p.lo ?? p.y, p.hi ?? p.y]).concat(dots.map(p => p.y));
     if (!xs.length) { host.innerHTML = '<div class="muted small">No data</div>'; return; }
     let x0 = Math.min(...xs), x1 = Math.max(...xs);
@@ -81,6 +83,14 @@
       showTip(best.tip || `${(opts.xFmt || String)(best.x)}: <b>${(opts.yFmt || String)(best.y)}</b>`, ev);
     });
     hit.addEventListener('mouseleave', () => { cross.setAttribute('visibility', 'hidden'); hl.setAttribute('visibility', 'hidden'); hideTip(); });
+    for (const mk of marks) {   // drawn over the hover area so the flags get their own tooltip
+      const x = X(mk.x), gm = el('g', { class: 'mark' }, svg);
+      el('line', { x1: x, x2: x, y1: m.t + 4, y2: H - m.b }, gm);
+      el('path', { class: 'flag', d: `M${x},${m.t + 4}V${m.t - 6}L${x + 11},${m.t - 1}L${x},${m.t + 4}Z` }, gm);
+      el('rect', { x: x - 6, y: 0, width: 18, height: H - m.b, fill: 'transparent' }, gm);
+      gm.addEventListener('mousemove', ev => showTip(mk.tip, ev));
+      gm.addEventListener('mouseleave', hideTip);
+    }
   }
 
   /* opts: {data:[{label, value, tip?}], yFmt, height} */

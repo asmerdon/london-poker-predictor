@@ -16,7 +16,7 @@ encrypted: "Show names" asks for the password).
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m poker all        # venues -> scrape -> results -> export
+.venv/bin/python -m poker all        # venues -> scrape -> results -> finals -> export
 cd docs && python3 -m http.server    # then open http://localhost:8000
 ```
 
@@ -34,6 +34,7 @@ refresh it. At 3 requests a second a full scrape from nothing takes ~3 hours.
 | Part | Where | What |
 |---|---|---|
 | Scraper | `poker/client.py`, `venues.py`, `tables.py` | Venues, league tables and weekly results from redtoothpoker.com |
+| Regional finals | `poker/finals.py` | London One/Two/Three winners from Redtooth's news posts, matched to players (🏆, and a flag on their rating chart) |
 | Linking | `poker/model.py` | Redtooth ids are per pub; the same name at pubs within 10 miles = one person |
 | Batch ratings | `poker/ratings.py` | Plackett-Luce maximum likelihood (scipy), with a prior and recency weights; uncertainty from the Hessian |
 | Export | `poker/export.py`, `crypto.py` | `docs/data/*.json` (anonymous) and `docs/players.enc.js` (names, encrypted) |

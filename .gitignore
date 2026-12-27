@@ -7,5 +7,6 @@ data/raw/
 data/processed/standings.csv
 data/processed/players.csv
 data/processed/results.csv
+data/processed/finals.csv
 docs/players.js
 .secrets/

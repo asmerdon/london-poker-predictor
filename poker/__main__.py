@@ -3,6 +3,7 @@
     python -m poker venues     # discover London venues  -> data/processed/venues.csv
     python -m poker scrape     # download league tables  -> data/processed/standings.csv
     python -m poker results    # night-by-night results  -> data/processed/results.csv
+    python -m poker finals     # London regional final winners -> data/processed/finals.csv
     python -m poker export     # data for the web app    -> docs/data/*.json, docs/players.enc.js
     python -m poker all        # everything, in order
     python -m poker merge "Right Name" "Wrong Name"   # merge accounts the name matching misses
@@ -50,6 +51,12 @@ def cmd_results(args):
     print(f"{len(df)} player-nights -> {config.PROCESSED / 'results.csv'}")
 
 
+def cmd_finals(args):
+    from .finals import cmd
+
+    cmd(args)
+
+
 def cmd_export(args):
     from .export import build
 
@@ -71,6 +78,7 @@ def main():
     s.add_argument("--years", help="comma-separated Redtooth year ids, default 11-20")
     s.set_defaults(fn=cmd_scrape)
     sub.add_parser("results").set_defaults(fn=cmd_results)
+    sub.add_parser("finals").set_defaults(fn=cmd_finals)
     sub.add_parser("export").set_defaults(fn=cmd_export)
     m = sub.add_parser("merge", help="merge players the name matching misses; first name is shown")
     m.add_argument("names", nargs="+")
@@ -78,7 +86,7 @@ def main():
 
     def everything(a):
         a.limit, a.years = None, None
-        for fn in (cmd_venues, cmd_scrape, cmd_results, cmd_export):
+        for fn in (cmd_venues, cmd_scrape, cmd_results, cmd_finals, cmd_export):
             fn(a)
 
     sub.add_parser("all").set_defaults(fn=everything)

@@ -106,7 +106,12 @@
   A.eloOf = th => Math.round(TP.elo(th));
   A.signCls = x => x > 0.005 ? 'pos' : x < -0.005 ? 'neg' : '';
   A.name = p => A.names ? (A.names[p] || `Player #${p}`) : `Player #${p}`;
-  A.playerLink = p => `<a href="#/player/${p}">${esc(A.name(p))}</a>`;
+  A.finalText = f => `${f.region === 'London' ? 'London' : f.region} regional final, ${TP.yearLabel(f.y)} season ${f.s}`;
+  A.trophy = p => {
+    const f = A.D.finals && A.D.finals.get(p);
+    return f ? ` <span class="trophy" title="Won the ${esc(f.map(A.finalText).join('; '))}">🏆${f.length > 1 ? '×' + f.length : ''}</span>` : '';
+  };
+  A.playerLink = p => `<a href="#/player/${p}">${esc(A.name(p))}</a>${A.trophy(p)}`;
   A.pubLink = vi => `<a href="#/pub/${A.D.venues[vi].id}">${esc(A.D.venues[vi].name)}</a>`;
   A.keyOf = p => A.D.keys ? A.D.keys[p] : String(p);
   A.pOfKey = k => A.D.pByKey ? A.D.pByKey.get(k) : (Number.isInteger(+k) ? +k : undefined);
@@ -565,6 +570,12 @@
       A.D = TP.prepare(games, venues, batch);
       A.D.venueById = new Map(venues.map((v, i) => [v.id, i]));
       A.D.keys = games.keys || null;
+      // London regional final wins: player -> [{y, s, region, t}] (t = end of that season)
+      A.D.finals = new Map();
+      for (const [p, y, s, region] of games.finals || []) {
+        if (!A.D.finals.has(p)) A.D.finals.set(p, []);
+        A.D.finals.get(p).push({ y, s, region, t: y + s / 4 });
+      }
       A.D.pByKey = games.keys ? new Map(games.keys.map((k, i) => [k, i])) : null;
       if (!TP.MODEL[S.model]) S.model = 'pl_hl2';
       A.M = TP.model(A.D, S.model, S.params);

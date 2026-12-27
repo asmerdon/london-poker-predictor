@@ -184,14 +184,15 @@
     host.innerHTML = `<div class="netrow">
         ${tile(`Regulars' net, last ${w}`, A.money(st.regProfit, true), `${regs.length} regulars, ${st.regNights} nights`, A.signCls(st.regProfit))}</div>
       <div class="small muted" style="margin-bottom:8px">${verdict} Estimated from places 1–8 and this pub's money settings.</div>
-      <div class="scroll"><table class="t"><tr><th>Player</th><th class="r">Percentile</th><th class="r">Nights</th><th class="r">Top 3</th><th class="r">1st</th><th class="r">£ here</th><th class="r">Pubs</th><th></th></tr>
+      <div class="scroll"><table class="t" id="regtable"><tr><th class="sort">Player</th><th class="r sort">Percentile</th><th class="r sort">Nights</th><th class="r sort">Top 3</th><th class="r sort">1st</th><th class="r sort">£ here</th><th class="r sort">Pubs</th><th></th></tr>
       ${regs.map(x => {
         const out = A.isExcluded(x.p), manual = A.manualExcluded(x.p);
-        return `<tr class="${out ? 'out' : ''}"><td>${A.playerLink(x.p)} ${tierPill(tierOf(x.p))}${out ? ' <span class="badge">left out</span>' : ''}</td><td class="r">${pctlCell(x.p)}</td>
+        return `<tr class="${out ? 'out' : ''}"><td>${A.playerLink(x.p)} ${tierPill(tierOf(x.p))}${out ? ' <span class="badge">left out</span>' : ''}</td><td class="r" data-v="${A.M.theta[x.p]}">${pctlCell(x.p)}</td>
         <td class="r">${x.nights}</td><td class="r">${x.top3} <span class="muted small">${A.pct(x.top3 / x.nights)}</span></td><td class="r">${x.wins}</td>
         <td class="r ${A.signCls(x.profit)}">${A.money(x.profit, true)}</td><td class="r">${A.D.pVenues[x.p].size}</td>
         <td class="r"><button class="xbtn" data-x="${x.p}" data-on="${manual ? 0 : 1}" title="${manual ? 'Put back into the pub calculations' : 'Leave out of the pub calculations (e.g. retired)'}">${manual ? 'put back' : 'leave out'}</button></td></tr>`;
       }).join('')}</table></div>`;
+    sortable(host.querySelector('#regtable'));
     host.addEventListener('click', e => {
       const b = e.target.closest('button[data-x]');
       if (b) A.setExcluded(+b.dataset.x, b.dataset.on === '1');
@@ -298,6 +299,31 @@
       <button class="btn" data-page="${Math.min(pages - 1, page + 1)}" ${page >= pages - 1 ? 'disabled' : ''}>Older ›</button>`;
   }
 
+  /* Click a header (th.sort) to sort the rows; click again to reverse. Cells
+     sort by data-v if set, else the number they start with, else their text.
+     A first column headed # is renumbered to the position in the new order. */
+  function sortable(table) {
+    const ths = [...table.rows[0].cells];
+    let cur = -1, dir = 1;
+    const val = td => {
+      if (td.dataset.v != null) return +td.dataset.v;
+      const t = td.textContent.trim(), n = parseFloat(t.replace(/−/g, '-').replace(/[£,+]/g, ''));
+      return isNaN(n) ? t.toLowerCase() : n;
+    };
+    ths.forEach((th, i) => {
+      if (!th.classList.contains('sort')) return;
+      th.dataset.l = th.textContent;
+      th.addEventListener('click', () => {
+        dir = cur === i ? -dir : (th.classList.contains('r') ? -1 : 1);
+        cur = i;
+        const rows = [...table.rows].slice(1);
+        rows.sort((a, b) => { const x = val(a.cells[i]), y = val(b.cells[i]); return (x < y ? -1 : x > y ? 1 : 0) * dir; });
+        rows.forEach((r, k) => { r.parentNode.appendChild(r); if (ths[0].textContent === '#') r.cells[0].textContent = k + 1; });
+        ths.forEach((h, j) => { if (h.dataset.l != null) h.textContent = h.dataset.l + (j === i ? (dir > 0 ? ' ▲' : ' ▼') : ''); });
+      });
+    });
+  }
+
   // ----------------------------------------------------------------- pubs
   let pubSort = null;   // {key, dir}; null = sort by the chosen score
   const PUB_COLS = [
@@ -355,7 +381,7 @@
       }
       return '<td></td>';
     };
-    const arrow = k => pubSort && pubSort.key === k ? (pubSort.dir > 0 ? ' ▲' : ' ▼') : '';
+    const arrow = k => pubSort ? (pubSort.key === k ? (pubSort.dir > 0 ? ' ▲' : ' ▼') : '') : (k === S.colourBy ? (A.COLOUR_BY[k].better < 0 ? ' ▲' : ' ▼') : '');
     el.innerHTML = `
       <div class="head"><div><h2>Pubs</h2>
         <div class="muted">Best for you first: ${esc(A.COLOUR_BY[S.colourBy].label.toLowerCase())}, as ${esc(A.you().label)} (<a href="#/">change on the map</a>).</div>
@@ -376,7 +402,9 @@
       const k = e.target.closest('th')?.dataset.k;
       if (!k) return;
       const c = PUB_COLS.find(x => x.key === k);
-      pubSort = pubSort && pubSort.key === k ? { key: k, dir: -pubSort.dir } : { key: k, dir: c.dir };
+      // Default order is by the score; clicking that score's column again reverses it.
+      const now = pubSort || (PUB_COLS.some(x => x.key === S.colourBy) ? { key: S.colourBy, dir: -A.COLOUR_BY[S.colourBy].better } : null);
+      pubSort = now && now.key === k ? { key: k, dir: -now.dir } : { key: k, dir: c.dir };
       A.pages.pubs(el);
     });
     $('#ps-score').addEventListener('change', e => { S.colourBy = e.target.value; pubSort = null; A.save(); A.pages.pubs(el); });
@@ -399,6 +427,7 @@
       <div class="head"><div><h2>${esc(A.name(p))} ${tierPill(rk?.tier)}</h2>
         <div class="muted"><b>${A.pctlOf(p)} percentile</b> (better than ${Math.floor(100 * A.M.pct[p])}% of active players) · ${rk ? `ranked <b>${rk.rank.toLocaleString()}</b> of ${R.rows.length.toLocaleString()}` : `unranked (under ${S.rank.minNights} nights or filtered)`}
           · ${eloText(p)} · last played ${A.ago(ps.lastT)}</div>
+        ${(A.D.finals.get(p) || []).map(f => `<div style="margin-top:6px"><span class="badge rf">🏆 Won the ${esc(A.finalText(f))}</span></div>`).join('')}
         <div class="links"><a href="#" id="playas">Simulate the pubs as this player →</a></div>
         ${out ? `<div class="small" style="margin-top:6px"><span class="badge">left out of pub calculations</span> ${manual ? '' : `(hasn’t played for ${S.retiredMonths}+ months; see <a href="#/model">settings</a>)`}</div>` : ''}</div>
         <div class="row"><button class="btn ${pinned ? 'on' : ''}" id="pin">${pinned ? '★ Pinned' : '☆ Pin to top bar'}</button>
@@ -418,7 +447,7 @@
         <div class="card wide"><h3>Rating over time</h3><div class="muted small" id="histnote"></div><div id="c-rating"></div></div>
         <div class="card"><h3>Estimated earnings</h3><div id="c-earn"></div></div>
         <div class="card"><h3>Share of the field beaten</h3><div class="muted small">Each night (dots) and the average of the last 20 (line). 10-pointers count as finishing mid-way between 9th and last.</div><div id="c-beat"></div></div>
-        <div class="card"><h3>Pubs</h3><div class="scroll"><table class="t"><tr><th>Pub</th><th class="r">Nights</th><th class="r">Top 3</th><th class="r">1st</th><th class="r">Top 8</th><th class="r">Est. £</th></tr>
+        <div class="card"><h3>Pubs</h3><div class="scroll"><table class="t" id="ppubs"><tr><th class="sort">Pub</th><th class="r sort">Nights</th><th class="r sort">Top 3</th><th class="r sort">1st</th><th class="r sort">Top 8</th><th class="r sort">Est. £</th></tr>
           ${pubs.map(([v, n]) => {
             const g = ps.games.filter(x => x.v === v);
             const t3 = g.filter(x => x.pts >= 70).length, prof = g.reduce((a, x) => a + x.profit, 0);
@@ -433,16 +462,18 @@
         <div class="card wide"><h3>Every game</h3><div class="muted small">Click a game for the full result.</div><div id="games"></div></div>
       </div>`;
 
+    sortable($('#ppubs'));
     $('#playas').addEventListener('click', e => { e.preventDefault(); S.you = { ...S.you, mode: 'player', key }; A.refresh({ model: false }); location.hash = '#/'; });
     $('#pin').addEventListener('click', () => { A.togglePin('player', key); A.route(); });
     $('#excl').addEventListener('click', () => A.setExcluded(p, !manual));
 
     const h = TP.historyOf(A.D, A.M, S.params, p);
     $('#histnote').textContent = (h.label !== TP.MODEL[S.model].short ? `From ${h.label} (the ${TP.MODEL[S.model].short} model has no game-by-game history). ` : '')
-      + 'Elo scale: 1500 = a typical opponent. Shaded: ± 1 standard deviation.';
+      + 'Elo scale: 1500 = a typical opponent. Shaded: ± 1 standard deviation.' + (A.D.finals.has(p) ? ' 🏆 Flag: regional final win (end of that season).' : '');
     Charts.line($('#c-rating'), {
       line: h.points.map(x => ({ x: x.t, y: TP.elo(x.theta), lo: x.sd != null ? TP.elo(x.theta - x.sd) : undefined, hi: x.sd != null ? TP.elo(x.theta + x.sd) : undefined,
         tip: `${A.when(x.t)}: <b>${Math.round(TP.elo(x.theta))}</b>${x.sd != null ? ' ± ' + Math.round(x.sd * TP.ELO_PER_THETA) : ''} (${A.pctl(A.M.pctOf(x.theta))} percentile today)` })),
+      marks: (A.D.finals.get(p) || []).map(f => ({ x: f.t, tip: `🏆 Won the <b>${esc(A.finalText(f))}</b>` })),
       xFmt: t => TP.yearLabel(Math.floor(t)).slice(0, 4), yFmt: x => Math.round(x), height: 200 });
     Charts.line($('#c-earn'), { line: ps.games.map(g => ({ x: g.t, y: g.cum, tip: `${A.when(g.t)}: <b>${A.money(g.cum, true)}</b> total` })),
       xFmt: t => String(2006 + Math.floor(t)), yFmt: x => '£' + Math.round(x), zero: true, height: 170 });
@@ -511,7 +542,7 @@
   // -------------------------------------------------------------- players
   let rankSort = null;   // {key, dir}; null = by rank
   const RANK_COLS = [
-    { key: 'rank', label: '#', r: true, dir: 1, val: r => r.rank },
+    { key: 'rank', label: '#', r: true, dir: 1, val: r => r.rank },   // shows the position in the current order
     { key: 'name', label: 'Player', dir: 1, val: r => A.name(r.p).toLowerCase() },
     { key: 'tier', label: '', dir: 1, val: r => r.tier, nosort: true },
     { key: 'pct', label: 'Percentile', r: true, dir: -1, val: r => r.theta },
@@ -554,11 +585,12 @@
         rows = rows.slice().sort((a, b) => { const x = c.val(a), y = c.val(b); return (x < y ? -1 : x > y ? 1 : 0) * rankSort.dir; });
       }
       const slice = rows.slice(page * per, (page + 1) * per);
-      const arrow = k => rankSort && rankSort.key === k ? (rankSort.dir > 0 ? ' ▲' : ' ▼') : '';
+      const cur = rankSort || { key: 'rank', dir: 1 };
+      const arrow = k => cur.key === k ? (cur.dir > 0 ? ' ▲' : ' ▼') : '';
       $('#tbl').innerHTML = `<div class="scroll"><table class="t"><tr>${RANK_COLS.map(c => `<th class="${c.r ? 'r' : ''} ${c.nosort ? '' : 'sort'}" data-k="${c.nosort ? '' : c.key}">${c.label}${arrow(c.key)}</th>`).join('')}</tr>
-        ${slice.map(r => {
+        ${slice.map((r, i) => {
           const p = r.p, prof = E.profit[p];
-          return `<tr class="${A.isExcluded(p) ? 'out' : ''}"><td class="r">${r.rank}</td><td>${A.playerLink(p)}${A.isPinned('player', A.keyOf(p)) ? ' ★' : ''}</td><td>${tierPill(r.tier)}</td>
+          return `<tr class="${A.isExcluded(p) ? 'out' : ''}"><td class="r" title="Overall rank ${r.rank.toLocaleString()}">${page * per + i + 1}</td><td>${A.playerLink(p)}${A.isPinned('player', A.keyOf(p)) ? ' ★' : ''}</td><td>${tierPill(r.tier)}</td>
             <td class="r"><b>${A.pctlOf(p)}</b></td><td class="r nw muted">${A.eloOf(r.theta)} ± ${Math.round(r.sd * TP.ELO_PER_THETA)}</td>
             <td class="r">${r.n}</td><td class="r">${A.D.pVenues[p].size}</td><td class="r">${A.pct(E.top3[p] / r.n)}</td><td class="r">${E.wins[p]}</td><td class="r">${A.pct(E.ft[p] / r.n)}</td>
             <td class="r ${A.signCls(prof)}">${A.money(prof, true)}</td><td class="r ${A.signCls(prof)}">${A.money(prof / r.n)}</td><td class="small nw">${A.ago(r.last)}</td></tr>`;
@@ -575,8 +607,11 @@
       const k = e.target.closest('th')?.dataset.k;
       if (!k) return;
       const c = RANK_COLS.find(x => x.key === k);
-      rankSort = k === 'rank' && (!rankSort || rankSort.key !== 'rank') ? null
-        : rankSort && rankSort.key === k ? { key: k, dir: -rankSort.dir } : { key: k, dir: c.dir };
+      const now = rankSort || { key: 'rank', dir: 1 };
+      // The default order (by rank) is also best-rated first: a first click on Percentile/Elo reverses it.
+      const same = now.key === k || (!rankSort && +S.rank.k === 0 && (k === 'pct' || k === 'elo'));
+      rankSort = same ? { key: k, dir: now.key === k ? -now.dir : -c.dir } : { key: k, dir: c.dir };
+      if (rankSort.key === 'rank' && rankSort.dir === 1) rankSort = null;
       page = 0; draw();
     });
     draw();

@@ -109,3 +109,30 @@ class CleanName(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Finals(unittest.TestCase):
+    def test_parse_single_final_post(self):
+        from poker import finals
+        lines = ["VEGAS100 QUALIFIER – Quill Zephyrine – Leather Bottle, Merton", "02 Dana Sample – Crown, Sutton",
+                 "Team Event Winners…", "Crown, Sutton"]
+        self.assertEqual(finals.parse("RF London Two", lines),
+                         [{"region": "London Two", "name": "Quill Zephyrine", "pub": "Leather Bottle, Merton"}])
+
+    def test_parse_season_post(self):
+        from poker import finals
+        lines = ["Berkshire: Robin Hood", "London One: Dana Sample", "LONDON THREE – Quill Zephyrine – Star, Wallington",
+                 "TEAM WINNERS", "London One: Crown"]
+        self.assertEqual([(r["region"], r["name"]) for r in finals.parse("Regional Final Winners 18.1", lines)],
+                         [("London One", "Dana Sample"), ("London Three", "Quill Zephyrine")])
+
+    def test_season_of(self):
+        from poker import finals
+        self.assertEqual(finals.season_of("Regional Final Winners 17.2", None), (17, 2))
+        self.assertEqual(finals.season_of("RF London One", pd.Timestamp("2017-06-08")), (11, 1))
+        self.assertEqual(finals.season_of("RF London One", pd.Timestamp("2020-03-10")), (13, 4))
+        self.assertEqual(finals.season_of("RF London One", pd.Timestamp("2025-01-17")), (18, 3))
+
+    def test_short_first_names(self):
+        from poker import finals
+        self.assertEqual(finals._loose("dave sample"), finals._loose("david sample"))
