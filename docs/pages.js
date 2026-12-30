@@ -630,8 +630,19 @@
     const evals = TP.MODELS.map(x => [x, cachedModel(x.key)]);
     const excluded = S.excluded.map(k => [k, A.pOfKey(k)]);
     el.innerHTML = `
-      <div class="head"><div><h2>Settings</h2><div class="muted">Everything is saved in this browser. <a href="#" id="resetall">Reset everything</a></div></div></div>
+      <div class="head"><div><h2>Settings</h2><div class="muted">${A.sync.state === 'off' ? 'Saved in this browser. Show names to save them for every device.' : 'Saved in this browser and, once connected, for every device.'} <a href="#" id="resetall">Reset everything</a></div></div></div>
       <div class="grid">
+        <div class="card wide"><h3>Sync and updates</h3>
+          <div class="row" style="gap:24px;align-items:flex-start">
+            <div style="flex:1;min-width:240px"><b>Settings on every device</b><div class="small" id="syncstate" style="margin-top:4px">${A.syncText()}</div>
+              ${A.names && !A.sync.token ? `<details class="fold" style="margin-top:8px" ${A.sync.state === 'no-token' ? 'open' : ''}><summary><span class="small">Connect (once, on any device)</span></summary>
+                <div class="small muted" style="margin:6px 0">Paste a GitHub token for this repo (Contents and Actions: read and write). It's saved encrypted with the names password, so every device you unlock can save settings and update the data.</div>
+                <div class="row"><input type="password" id="ghtoken" placeholder="github_pat_…" style="flex:1;min-width:200px" autocomplete="off"><button class="btn" id="connect">Connect</button></div>
+                <div class="small" id="connmsg"></div></details>` : ''}</div>
+            <div style="flex:1;min-width:240px"><b>Data</b><div class="small" style="margin-top:4px">Results up to <b>${esc(A.meta && A.meta.generated ? new Date(A.meta.generated).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '?')}</b>. Updates itself every Tuesday morning.</div>
+              <div class="small muted" id="runstate" style="margin-top:4px"></div>
+              ${A.sync.token ? '<button class="btn" id="runupdate" style="margin-top:8px">Update tables now</button>' : ''}</div>
+          </div></div>
         <div class="card"><h3>Default money settings</h3><div class="muted small">Used for every pub you haven't set up on its own page.</div><div id="defpay" style="margin-top:10px"></div></div>
         <div class="card"><h3>Display</h3>
           <label style="display:block"><input type="checkbox" id="suffix" ${S.pctlSuffix ? 'checked' : ''}> Show percentiles with a suffix (23rd); untick for plain numbers (23)</label></div>
@@ -683,9 +694,38 @@
     $('#runall').addEventListener('click', () => busy(() => { TP.MODELS.forEach(x => TP.model(A.D, x.key, S.params)); A.route(); }));
     $('#resetall').addEventListener('click', e => {
       e.preventDefault();
-      if (!confirm('Reset all settings, pins and left-out players (not your pub notes)?')) return;
-      try { localStorage.removeItem('toothpick-settings'); } catch (err) { /* ignore */ }
-      location.reload();
+      if (!confirm('Reset all settings, pins and left-out players (not your pub settings)?' + (A.sync.token ? ' This resets them on every device.' : ''))) return;
+      A.resetSettings().finally(() => location.reload());
+    });
+    const conn = $('#connect');
+    if (conn) conn.addEventListener('click', async () => {
+      const msg = $('#connmsg');
+      msg.textContent = 'Checking…';
+      try { await A.connect($('#ghtoken').value); A.route(); } catch (err) { msg.innerHTML = `<span class="neg">Couldn’t connect: ${A.esc(err.message)}</span>`; }
+    });
+    const showRun = async () => {
+      const n = $('#runstate');
+      try {
+        const r = await A.lastUpdate();
+        if (!n || !r) return;
+        const when = new Date(r.run_started_at || r.created_at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+        const what = r.status !== 'completed' ? 'running now (about 15–40 minutes; the site updates a few minutes after)'
+          : r.conclusion === 'success' ? 'finished' : `<span class="neg">failed</span>`;
+        n.innerHTML = `Last update: ${when}, ${what}. <a href="${r.html_url}" target="_blank" rel="noopener">Details</a>`;
+        if (r.status !== 'completed') setTimeout(() => { if (document.body.contains(n)) showRun(); }, 30000);
+      } catch (err) { /* GitHub unreachable or rate-limited: leave blank */ }
+    };
+    showRun();
+    const run = $('#runupdate');
+    if (run) run.addEventListener('click', async () => {
+      run.disabled = true;
+      try {
+        const r = await A.lastUpdate().catch(() => null);
+        if (r && r.status !== 'completed') { $('#runstate').innerHTML += ' Already running.'; return; }
+        await A.runUpdate();
+        $('#runstate').textContent = 'Started. It takes about 15–40 minutes; the site updates a few minutes after.';
+        setTimeout(showRun, 8000);
+      } catch (err) { $('#runstate').innerHTML = `<span class="neg">Couldn’t start it: ${A.esc(err.message)}</span>`; run.disabled = false; }
     });
     $('#suffix').addEventListener('change', e => { S.pctlSuffix = e.target.checked; A.save(); A.renderPins(); A.route(); });
     $('#saveregs').addEventListener('click', () => {

@@ -16,6 +16,7 @@ venue_id,name,address,town,postcode,lat,lng,game_night,site_active_flag,url,regi
 3769,Danson Stables,"Danson Park, Bexley Heath",London,DA6 8HL,51.455769,0.122579,Wednesday,1,https://www.redtoothpoker.com/league/3769,London,Bexley
 3797,Railway Bell,"87 George Lane, South Woodford",Essex,E18 1JJ,51.5917647,0.0282529,Monday,1,https://www.redtoothpoker.com/league/3797,London,Redbridge
 3798,Railway Hotel,Station Lane,Hornchurch,RM12 6SB,51.5546495,0.21918849999997292,Tuesday,1,https://www.redtoothpoker.com/league/3798,London,Havering
+3868,Morden Brook,Lower Morden Lane,Morden,SM4 4SS,51.3908559,-0.2207819,Thursday,1,https://www.redtoothpoker.com/league/3868,London,Merton
 3881,Torch,1-5 Bridge Road,Wembley,HA9 9AB,51.564453,-0.277858,Wednesday,1,https://www.redtoothpoker.com/league/3881,London,Brent
 4215,Golden Fleece,"166 Capel Road, Manor Park",London,E12 5DB,51.5546647,0.045055,Tuesday,1,https://www.redtoothpoker.com/league/4215,London,Newham
 4263,Rhodrons Club,Rhodrons Avenue,Chessington,KT9 1BA,51.36646229999999,-0.30593899999996665,Thursday,1,https://www.redtoothpoker.com/league/4263,London,Kingston upon Thames
@@ -69,6 +70,7 @@ venue_id,name,address,town,postcode,lat,lng,game_night,site_active_flag,url,regi
 6873,Croygas Sports Club,48 Mollison Drive,Wallington,SM6 9BY,51.3573453,-0.1293102,Wednesday,1,https://www.redtoothpoker.com/league/6873,London,Sutton
 6915,Greyhound,"Commonside, Keston",Bromley,BR2 6BP,51.3635842,0.02858699999999999,Monday,0,https://www.redtoothpoker.com/league/6915,London,Bromley
 6930,Weavers Arms,98 Newington Green Road,London,N1 4RG,51.5493834,-0.08699989999999999,Wednesday,1,https://www.redtoothpoker.com/league/6930,London,Islington
+6931,Imperial Arms,1 Old Hill,Chislehurst,BR7 5LZ,51.40876919999999,0.0607833,Wednesday,1,https://www.redtoothpoker.com/league/6931,London,Bromley
 6938,Hare & Hounds,229 Ruislip Rd,Greenford,UB6 9RZ,51.5318465,-0.3671514,Monday,0,https://www.redtoothpoker.com/league/6938,London,Ealing
 6957,Pipe Major,1 Yew Tree Avenue,Dagenham,RM10 7FN,51.5461254,0.1665745,Wednesday,1,https://www.redtoothpoker.com/league/6957,London,Barking and Dagenham
 6993,Saxon King,"Petersfield Avenue, Harold Hill",Romford,RM3 9PP,51.60409019999999,0.2362391,Thursday,0,https://www.redtoothpoker.com/league/6993,London,Havering

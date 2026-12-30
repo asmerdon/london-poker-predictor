@@ -106,6 +106,20 @@ replaced by a typical player so turnout and pots stay the same.
 Ratings are shown as percentiles of active players (10+ nights, played in the
 last 2 years), with the Elo-scale number underneath.
 
+## Weekly updates and settings sync
+
+- **Data**: `.github/workflows/update.yml` runs every Tuesday morning (and on
+  demand: the site's *Update tables now* button, or Actions → Update data →
+  Run workflow). It decrypts last week's private data from the `data` branch,
+  runs `python -m poker update` (only new or changed player-seasons), and
+  pushes the new site data. Needs the repository secret `PLAYERS_PASSWORD`.
+- **Settings**: once names are unlocked, settings and pub money settings are
+  saved encrypted (same password) to the `sync` branch, so every device
+  shows the same. Saving uses a GitHub token pasted once in Settings → Sync
+  and updates; it's stored on the same branch, encrypted with the password.
+  Use a fine-grained token for this repository only, with Contents and
+  Actions read and write.
+
 ## Manual merges
 
 Name matching misses typos in one pub's spelling ("Dana" vs "Dena"). Merge

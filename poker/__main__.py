@@ -7,6 +7,8 @@
     python -m poker export     # data for the web app    -> docs/data/*.json, docs/players.enc.js
     python -m poker all        # everything, in order
     python -m poker merge "Right Name" "Wrong Name"   # merge accounts the name matching misses
+    python -m poker update     # weekly: only what changed, then export (GitHub Actions runs this)
+    python -m poker vault pack|unpack FILE   # the private data, encrypted (for GitHub Actions)
 """
 from __future__ import annotations
 
@@ -69,6 +71,20 @@ def cmd_merge(args):
     add(args.names)
 
 
+def cmd_update(args):
+    from .update import run
+
+    run()
+
+
+def cmd_vault(args):
+    from pathlib import Path
+
+    from . import vault
+
+    (vault.pack if args.action == "pack" else vault.unpack)(Path(args.file))
+
+
 def main():
     p = argparse.ArgumentParser(prog="poker")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -83,6 +99,12 @@ def main():
     m = sub.add_parser("merge", help="merge players the name matching misses; first name is shown")
     m.add_argument("names", nargs="+")
     m.set_defaults(fn=cmd_merge)
+
+    sub.add_parser("update").set_defaults(fn=cmd_update)
+    v = sub.add_parser("vault")
+    v.add_argument("action", choices=["pack", "unpack"])
+    v.add_argument("file")
+    v.set_defaults(fn=cmd_vault)
 
     def everything(a):
         a.limit, a.years = None, None

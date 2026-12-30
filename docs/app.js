@@ -70,7 +70,7 @@
   const A = window.App = { S, LEVELS, COLOUR_BY, esc, $, D: null, M: null, names: null, meta: null,
     sims: new Map(), stats: new Map(), gen: 0 };
 
-  A.save = () => store('toothpick-settings', S);
+  A.save = () => { store('toothpick-settings', S); schedulePush(); };
   A.payFor = vi => {
     const id = A.D.venues[vi].id;
     return merge(merge(S.pay, pubRepo[id] && pubRepo[id].pay), pubLocal[id] && pubLocal[id].pay);
@@ -83,11 +83,137 @@
     const id = A.D.venues[vi].id;
     if (info) pubLocal[id] = info; else delete pubLocal[id];
     store('toothpick-pubs', pubLocal);
+    schedulePush();
     A.sims.delete(vi);
   };
   A.exportPubs = () => ({ ...pubRepo, ...pubLocal });
-  A.importPubs = obj => { pubLocal = { ...pubLocal, ...obj }; store('toothpick-pubs', pubLocal); A.sims.clear(); };
-  A.clearPubs = () => { pubLocal = {}; store('toothpick-pubs', pubLocal); A.sims.clear(); };
+  A.importPubs = obj => { pubLocal = { ...pubLocal, ...obj }; store('toothpick-pubs', pubLocal); schedulePush(); A.sims.clear(); };
+  A.clearPubs = () => { pubLocal = {}; store('toothpick-pubs', pubLocal); schedulePush(); A.sims.clear(); };
+
+  // ---------------------------------------------------------------- sync
+  /* Settings that follow you between devices. With the names password, the
+     settings and pub money settings are saved encrypted (same password) to
+     the repo's `sync` branch through the GitHub API. Writing needs a GitHub
+     token; it's stored there too, encrypted with the password, after you
+     paste it once (Settings → Sync and updates). The same token starts the
+     data update workflow ("Update tables now"). */
+  const REPO = 'asmerdon/london-poker-predictor', SYNC_REF = 'sync', GH = `https://api.github.com/repos/${REPO}`;
+  const WORKFLOW = 'update.yml';
+  const sync = A.sync = { pw: null, token: null, sha: {}, timer: null, state: 'off', msg: '', savedAt: null, last: null, REPO, WORKFLOW };
+  const b64e = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
+  const b64d = s => Uint8Array.from(atob(s.replace(/\s/g, '')), c => c.charCodeAt(0));
+  async function encrypt(obj, password) {
+    const enc = new TextEncoder(), iter = 310000;
+    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const base = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify(obj))));
+    return { v: 2, kdf: 'PBKDF2-SHA256', iter, salt: b64e(salt), iv: b64e(iv), ct: b64e(ct) };
+  }
+  const ghHeaders = token => ({ Accept: 'application/vnd.github+json', ...(token ? { Authorization: `Bearer ${token}` } : {}) });
+  A.gh = async (path, opts = {}, token = sync.token) => {
+    const r = await fetch(GH + path, { ...opts, headers: ghHeaders(token), cache: 'no-store' });
+    if (!r.ok) {
+      const why = r.status === 401 ? 'the token has expired or been revoked' : r.status === 403 || r.status === 404 ? 'the token isn’t allowed to do that' : 'GitHub error';
+      const err = new Error(`${why} (${r.status})`); err.status = r.status; throw err;
+    }
+    return r.status === 204 ? null : r.json();
+  };
+  async function ghRead(path) {
+    try {
+      const j = await A.gh(`/contents/${path}?ref=${SYNC_REF}`);
+      sync.sha[path] = j.sha;
+      return JSON.parse(new TextDecoder().decode(b64d(j.content)));
+    } catch (e) { if (e.status === 404) { sync.sha[path] = null; return null; } throw e; }
+  }
+  async function ghWrite(path, obj, message, token = sync.token) {
+    for (let attempt = 0; ; attempt++) {
+      const body = { message, branch: SYNC_REF, content: b64e(new TextEncoder().encode(JSON.stringify(obj))), ...(sync.sha[path] ? { sha: sync.sha[path] } : {}) };
+      try {
+        const j = await A.gh(`/contents/${path}`, { method: 'PUT', body: JSON.stringify(body) }, token);
+        sync.sha[path] = j.content.sha;
+        return;
+      } catch (e) {   // saved from another device meanwhile: pick up the new version id and retry
+        if (attempt || (e.status !== 409 && e.status !== 422)) throw e;
+        await ghRead(path).catch(() => null);
+      }
+    }
+  }
+  const payload = () => JSON.stringify({ settings: S, pubs: pubLocal });
+  /* After unlocking: fetch the token and the saved settings. The saved
+     settings win, unless this browser has edits it couldn't save yet.
+     Returns true if this browser's settings changed. */
+  async function syncPull(pw) {
+    sync.pw = pw;
+    try {
+      const tok = await ghRead('token.enc.json');
+      sync.token = tok ? (await decrypt(tok, pw)).token : null;
+      sync.state = sync.token ? 'on' : 'no-token';
+      const blob = await ghRead('settings.enc.json');
+      if (!blob || load('toothpick-dirty', false)) { if (sync.token) syncPush(); return false; }   // nothing saved yet, or unsaved edits here
+      const remote = await decrypt(blob, pw);
+      sync.last = JSON.stringify({ settings: remote.settings, pubs: remote.pubs });
+      if (sync.last === payload()) return false;
+      for (const k of Object.keys(S)) delete S[k];
+      Object.assign(S, merge(JSON.parse(JSON.stringify(DEFAULTS)), remote.settings || {}));
+      upgradePay(S.pay);
+      pubLocal = remote.pubs || {};
+      for (const info of Object.values(pubLocal)) upgradePay(info && info.pay);
+      store('toothpick-settings', S); store('toothpick-pubs', pubLocal);
+      return true;
+    } catch (e) { sync.state = 'error'; sync.msg = e.message; return false; }
+  }
+  function schedulePush() {
+    if (!sync.pw) return;
+    if (payload() === sync.last) return;
+    store('toothpick-dirty', true);
+    if (!sync.token) return;
+    clearTimeout(sync.timer);
+    sync.state = 'saving';
+    syncStatus();
+    sync.timer = setTimeout(syncPush, 2000);
+  }
+  async function syncPush() {
+    clearTimeout(sync.timer);
+    if (!sync.token || !sync.pw) return;
+    const now = payload();
+    try {
+      await ghWrite('settings.enc.json', await encrypt({ v: 1, updated: Date.now(), settings: S, pubs: pubLocal }, sync.pw), 'Save settings');
+      sync.last = now; sync.state = 'on'; sync.msg = ''; sync.savedAt = new Date();
+      if (payload() === now) store('toothpick-dirty', false);
+    } catch (e) { sync.state = 'error'; sync.msg = e.message; }
+    syncStatus();
+  }
+  A.syncNow = syncPush;
+  function syncStatus() { const n = document.getElementById('syncstate'); if (n) n.innerHTML = A.syncText(); }
+  A.syncText = () => ({
+    off: 'Off: show names (enter the password) to load and save your settings.',
+    'no-token': 'Loading works; saving needs connecting once (below).',
+    saving: 'Saving…',
+    on: sync.savedAt ? `On · saved ${sync.savedAt.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : 'On: changes save automatically.',
+    error: `<span class="neg">Not saving: ${esc(sync.msg)}</span>`,
+  })[sync.state];
+  /* Connect: check the token can write to the repo, then save it encrypted. */
+  A.connect = async token => {
+    token = token.trim();
+    const repo = await A.gh('', {}, token);
+    if (!repo.permissions || !repo.permissions.push) throw new Error('that token can’t write to the repo: give it Contents read and write');
+    await ghRead('token.enc.json');
+    await ghWrite('token.enc.json', await encrypt({ token }, sync.pw), 'Save the (encrypted) GitHub token', token);
+    sync.token = token; sync.state = 'on';
+    await syncPush();
+  };
+  A.resetSettings = async () => {
+    for (const k of Object.keys(S)) delete S[k];
+    Object.assign(S, JSON.parse(JSON.stringify(DEFAULTS)));
+    store('toothpick-settings', S);
+    if (sync.token) await syncPush();
+  };
+  A.runUpdate = () => A.gh(`/actions/workflows/${WORKFLOW}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main' }) });
+  A.lastUpdate = async () => {
+    const j = await A.gh(`/actions/workflows/${WORKFLOW}/runs?per_page=1`, {}, sync.token || null);
+    return j.workflow_runs && j.workflow_runs[0];
+  };
 
   // ---------------------------------------------------------- formatting
   const gbp = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP', minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -252,12 +378,20 @@
     renderPins();
     route();
   };
-  A.lock = () => { A.names = null; try { localStorage.removeItem('toothpick-pw'); } catch (e) { /* ignore */ } lockButton(); renderPins(); route(); };
+  A.lock = () => {
+    A.names = null; sync.pw = null; sync.token = null; sync.state = 'off';
+    try { localStorage.removeItem('toothpick-pw'); } catch (e) { /* ignore */ }
+    lockButton(); renderPins(); route();
+  };
   function lockButton() { $('#lockbtn').innerHTML = A.names ? '🔓<span> Names shown</span>' : '🔒<span> Show names</span>'; }
   $('#lockbtn').addEventListener('click', () => {
     if (A.names) { A.lock(); return; }
     const pw = prompt('Password to show player names:');
-    if (pw) A.unlock(pw, true).catch(() => alert('Wrong password.'));
+    if (!pw) return;
+    A.unlock(pw, true).then(async () => {
+      if (await syncPull(pw)) location.reload();   // this device now has your saved settings
+      else route();
+    }, () => alert('Wrong password.'));
   });
 
   // ------------------------------------------------------------ routing
@@ -577,6 +711,8 @@
         A.D.finals.get(p).push({ y, s, region, t: y + s / 4 });
       }
       A.D.pByKey = games.keys ? new Map(games.keys.map((k, i) => [k, i])) : null;
+      const savedPw = load('toothpick-pw', null);
+      if (savedPw) await syncPull(savedPw);   // settings saved from another device
       if (!TP.MODEL[S.model]) S.model = 'pl_hl2';
       A.M = TP.model(A.D, S.model, S.params);
       buildExclude();
