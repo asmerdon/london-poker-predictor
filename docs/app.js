@@ -150,10 +150,24 @@
       sync.token = tok ? (await decrypt(tok, pw)).token : null;
       sync.state = sync.token ? 'on' : 'no-token';
       const blob = await ghRead('settings.enc.json');
-      if (!blob || load('toothpick-dirty', false)) { if (sync.token) syncPush(); return false; }   // nothing saved yet, or unsaved edits here
+      if (!blob || load('toothpick-dirty', false)) {   // nothing saved yet, or unsaved edits here
+        store('toothpick-sync-seen', true);
+        if (sync.token) syncPush();
+        return false;
+      }
       const remote = await decrypt(blob, pw);
       sync.last = JSON.stringify({ settings: remote.settings, pubs: remote.pubs });
-      if (sync.last === payload()) return false;
+      if (sync.last === payload()) { store('toothpick-sync-seen', true); return false; }
+      // First sync in a browser that has its own settings: ask before replacing them.
+      const custom = Object.keys(pubLocal).length > 0 || localStorage.getItem('toothpick-settings') != null;
+      if (!load('toothpick-sync-seen', false) && custom
+        && !confirm('Toothpick: settings saved from another device were found.\n\nOK = use those here.\nCancel = keep this browser’s settings (they replace the saved ones for every device).')) {
+        store('toothpick-sync-seen', true);
+        store('toothpick-dirty', true);
+        if (sync.token) syncPush();
+        return false;
+      }
+      store('toothpick-sync-seen', true);
       for (const k of Object.keys(S)) delete S[k];
       Object.assign(S, merge(JSON.parse(JSON.stringify(DEFAULTS)), remote.settings || {}));
       upgradePay(S.pay);
