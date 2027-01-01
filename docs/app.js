@@ -139,9 +139,52 @@
       }
     }
   }
-  const payload = () => JSON.stringify({ settings: S, pubs: pubLocal });
-  /* After unlocking: fetch the token and the saved settings. The saved
-     settings win, unless this browser has edits it couldn't save yet.
+  /* Saving merges rather than overwrites. `base` is the last version this
+     browser read from or wrote to GitHub. For every setting and every pub:
+     changed here since base -> keep this browser's value, otherwise take the
+     saved one. So two devices changing different things both keep their
+     changes; the same thing changed on both: the later save wins. */
+  const J = x => JSON.stringify(x === undefined ? null : x, (k, v) =>
+    v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(key => [key, v[key]])) : v);
+  const mine = () => ({ settings: S, pubs: pubLocal });
+  function merge3(base, my, their) {
+    base = base || {}; my = my || {}; their = their || {};
+    const out = {};
+    for (const k of new Set([...Object.keys(base), ...Object.keys(my), ...Object.keys(their)])) {
+      const v = J(my[k]) !== J(base[k]) ? my[k] : their[k];
+      if (v !== undefined) out[k] = v;
+    }
+    return out;
+  }
+  const mergeAll = (base, my, their) => ({ settings: merge3(base.settings, my.settings, their.settings), pubs: merge3(base.pubs, my.pubs, their.pubs) });
+  const setBase = x => { sync.base = JSON.parse(J(x)); store('toothpick-sync-base', sync.base); };
+  sync.base = load('toothpick-sync-base', null);
+  /* Replace this browser's settings. Returns true if anything changed. */
+  function applyLocal(obj) {
+    const before = J(mine());
+    const next = merge(JSON.parse(JSON.stringify(DEFAULTS)), JSON.parse(J(obj.settings || {})));
+    for (const k of Object.keys(S)) delete S[k];
+    Object.assign(S, next);
+    upgradePay(S.pay);
+    pubLocal = JSON.parse(J(obj.pubs || {}));
+    for (const info of Object.values(pubLocal)) upgradePay(info && info.pay);
+    store('toothpick-settings', S); store('toothpick-pubs', pubLocal);
+    return J(mine()) !== before;
+  }
+  /* Settings changed underneath an open page: redraw. */
+  function afterSync(modelBefore) {
+    if (!A.M) return;
+    A.refresh({ model: J([S.model, S.params]) !== modelBefore ? undefined : false });
+    renderPins();
+    route();
+  }
+  async function readSaved() {
+    const blob = await ghRead('settings.enc.json');
+    if (!blob) return null;
+    const r = await decrypt(blob, sync.pw);
+    return { settings: r.settings || {}, pubs: r.pubs || {} };
+  }
+  /* After unlocking: fetch the token and the saved settings and merge them in.
      Returns true if this browser's settings changed. */
   async function syncPull(pw) {
     sync.pw = pw;
@@ -149,39 +192,47 @@
       const tok = await ghRead('token.enc.json');
       sync.token = tok ? (await decrypt(tok, pw)).token : null;
       sync.state = sync.token ? 'on' : 'no-token';
-      const blob = await ghRead('settings.enc.json');
-      if (!blob || load('toothpick-dirty', false)) {   // nothing saved yet, or unsaved edits here
-        store('toothpick-sync-seen', true);
-        if (sync.token) syncPush();
-        return false;
-      }
-      const remote = await decrypt(blob, pw);
-      sync.last = JSON.stringify({ settings: remote.settings, pubs: remote.pubs });
-      if (sync.last === payload()) { store('toothpick-sync-seen', true); return false; }
-      // First sync in a browser that has its own settings: ask before replacing them.
-      const custom = Object.keys(pubLocal).length > 0 || localStorage.getItem('toothpick-settings') != null;
-      if (!load('toothpick-sync-seen', false) && custom
-        && !confirm('Toothpick: settings saved from another device were found.\n\nOK = use those here.\nCancel = keep this browser’s settings (they replace the saved ones for every device).')) {
-        store('toothpick-sync-seen', true);
-        store('toothpick-dirty', true);
-        if (sync.token) syncPush();
-        return false;
+      const theirs = await readSaved();
+      let changed = false;
+      if (theirs) {
+        let next;
+        if (sync.base) next = mergeAll(sync.base, mine(), theirs);
+        else if (load('toothpick-sync-seen', false))   // browsers set up with the first version of sync
+          next = load('toothpick-dirty', false) ? mergeAll(theirs, mine(), theirs) : theirs;
+        else {
+          // First sync in this browser. If it has its own settings, ask which to keep; pub settings are combined either way.
+          const custom = Object.keys(pubLocal).length > 0 || localStorage.getItem('toothpick-settings') != null;
+          const keepMine = custom && !confirm('Toothpick: settings saved from another device were found.\n\nOK = use those here.\nCancel = keep this browser’s settings and save them for every device.\n\nPub money settings from both are kept either way.');
+          next = keepMine ? { settings: S, pubs: { ...theirs.pubs, ...pubLocal } } : { settings: theirs.settings, pubs: { ...pubLocal, ...theirs.pubs } };
+        }
+        changed = applyLocal(next);
+        setBase(theirs);
       }
       store('toothpick-sync-seen', true);
-      for (const k of Object.keys(S)) delete S[k];
-      Object.assign(S, merge(JSON.parse(JSON.stringify(DEFAULTS)), remote.settings || {}));
-      upgradePay(S.pay);
-      pubLocal = remote.pubs || {};
-      for (const info of Object.values(pubLocal)) upgradePay(info && info.pay);
-      store('toothpick-settings', S); store('toothpick-pubs', pubLocal);
-      return true;
+      if (sync.token && J(mine()) !== J(sync.base)) syncPush();
+      return changed;
     } catch (e) { sync.state = 'error'; sync.msg = e.message; return false; }
   }
+  /* Back on an open page: pick up what other devices saved meanwhile. */
+  let lastLook = 0;
+  async function syncLook() {
+    if (!sync.pw || sync.pushing || Date.now() - lastLook < 20000) return;
+    lastLook = Date.now();
+    try {
+      const theirs = await readSaved();
+      if (!theirs || J(theirs) === J(sync.base)) return;
+      const modelBefore = J([S.model, S.params]);
+      const changed = applyLocal(mergeAll(sync.base || theirs, mine(), theirs));
+      setBase(theirs);
+      if (changed) afterSync(modelBefore);
+      if (sync.token && J(mine()) !== J(sync.base)) schedulePush();
+    } catch (e) { /* offline or rate-limited: try again next time */ }
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncLook(); });
+  window.addEventListener('focus', syncLook);
   function schedulePush() {
-    if (!sync.pw) return;
-    if (payload() === sync.last) return;
-    store('toothpick-dirty', true);
-    if (!sync.token) return;
+    if (!sync.pw || !sync.token) return;
+    if (J(mine()) === J(sync.base)) return;
     clearTimeout(sync.timer);
     sync.state = 'saving';
     syncStatus();
@@ -190,13 +241,25 @@
   async function syncPush() {
     clearTimeout(sync.timer);
     if (!sync.token || !sync.pw) return;
-    const now = payload();
+    if (sync.pushing) { sync.again = true; return; }
+    sync.pushing = true;
     try {
-      await ghWrite('settings.enc.json', await encrypt({ v: 1, updated: Date.now(), settings: S, pubs: pubLocal }, sync.pw), 'Save settings');
-      sync.last = now; sync.state = 'on'; sync.msg = ''; sync.savedAt = new Date();
-      if (payload() === now) store('toothpick-dirty', false);
+      // Fold in anything saved from another device since we last looked, then write.
+      const theirs = await readSaved();
+      if (theirs && J(theirs) !== J(sync.base)) {
+        const modelBefore = J([S.model, S.params]);
+        const changed = applyLocal(mergeAll(sync.base || theirs, mine(), theirs));
+        if (changed) afterSync(modelBefore);
+      }
+      const snap = JSON.parse(J(mine()));
+      if (!theirs || J(snap) !== J(theirs))
+        await ghWrite('settings.enc.json', await encrypt({ v: 1, updated: Date.now(), ...snap }, sync.pw), 'Save settings');
+      setBase(snap);
+      sync.state = 'on'; sync.msg = ''; sync.savedAt = new Date();
     } catch (e) { sync.state = 'error'; sync.msg = e.message; }
+    sync.pushing = false;
     syncStatus();
+    if (sync.again) { sync.again = false; schedulePush(); }
   }
   A.syncNow = syncPush;
   function syncStatus() { const n = document.getElementById('syncstate'); if (n) n.innerHTML = A.syncText(); }
